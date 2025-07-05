@@ -9,7 +9,7 @@ from firebase_admin import credentials, firestore
 from main import main
 import datetime
 import tqdm
-
+import json
 
 curr_date = datetime.datetime.strptime("2023-07-01", "%Y-%m-%d")
 
@@ -122,6 +122,7 @@ def update_firebase(db, curr_data, curr_date):
     # Find all tickers that are in the new data but not in the old data
     new_tickers = set(curr_data.keys()) - set(old_data.keys())
     output = []
+    sales_output = []
 
     # Find the price of all the tickers on this date using yfinance (for DEV purposes only)
     for ticker in new_tickers:
@@ -139,18 +140,30 @@ def update_firebase(db, curr_data, curr_date):
                                               )['Close'].iloc[-1]
 
             # Save the data
+            sales_support = ((curr_data[ticker]['sales_data']['4q_sales_growth'][-1] >= 0.25) or
+                             (pd.Series(curr_data[ticker]['sales_data']['4q_sales_growth']).diff().iloc[-3:]>0).all())
             output.append({
                 'ticker': ticker,
                 'buy_price': price,
                 'curr_price': today_price,
+                'sales_support': sales_support,
+                'prev_q_sales_growth': round(curr_data[ticker]['sales_data']['4q_sales_growth'][-1], 2),
                 'buy_date': curr_date
             })
+            sales_output.append({
+                'ticker': ticker,
+                'sales_data': curr_data[ticker]['sales_data']
+            })
+
         except Exception as e:
             print(f"Error getting price data for {ticker}: {e}")
 
     # Save the output to CSV
     if output:
         pd.DataFrame(output).to_csv(f"analysis_output/new_tickers_{curr_date.strftime('%Y-%m-%d')}.csv", index=False)
+    if sales_output:
+        with open(f"analysis_output/sales_output_{curr_date.strftime('%Y-%m-%d')}.json", "w") as f:
+            json.dump(sales_output, f, indent=4)
 
     # Clear the collection using the utility function
     clear_collection(db, 'active-picks')
@@ -168,29 +181,33 @@ def update_firebase(db, curr_data, curr_date):
 
 def run(curr_date):
     curr_data = {}
-    dir = "alphavantage_output/eps/nasdaq"
+    eps_dir = "alphavantage_output/EARNINGS/nasdaq"
+    sales_dir = "alphavantage_output/INCOME_STATEMENT/nasdaq"
     out_dir = "analysis_output"
-    tickers = [t.split(".")[0] for t in os.listdir(dir) if t.split(".")[-1] == "csv"]
+    tickers = [t.split(".")[0] for t in os.listdir(eps_dir) if t.split(".")[-1] == "csv"]
 
     for ticker in tqdm.tqdm(tickers):
-        eps = pd.read_csv(f"{dir}/{ticker}.csv")
+        eps = pd.read_csv(f"{eps_dir}/{ticker}.csv")
+        sales = pd.read_csv(f"{sales_dir}/{ticker}.csv")
 
-        if eps.empty:
+        if eps.empty or sales.empty:
             # print(f"{ticker} eps data is empty")
             continue
         else:
-            # If in DEV, delete all eps data AFTER curr_date
+            # If in DEV, delete all eps data and sales data AFTER curr_date
             eps = eps.loc[pd.to_datetime(eps.reportedDate) <= curr_date]
-            if eps.empty:
+            sales = sales.loc[pd.to_datetime(sales.fiscalDateEnding) <= curr_date]
+            if eps.empty or sales.empty:
                 # print(f"{ticker} eps data is empty")
                 continue
 
 
-        process = main(eps, ticker)
+        process = main(ticker, eps, sales)
         if (process.conditions_df.sum() >= 4) & process.conditions_df['2q_eps_growth']:
             # process.conditions_df.to_csv(f"{out_dir}/{ticker}_output.csv")
-            # update the current data dict with ticker and eps information
+            # update the current data dict with ticker and eps information+sales information
             curr_data[ticker] = process.conditions_df.to_dict()
+            curr_data[ticker]['sales_data'] = process.sales_data
 
     return curr_data
 

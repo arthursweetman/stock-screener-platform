@@ -12,19 +12,21 @@ if not firebase_admin._apps: # Avoids re-initializing if running in an environme
     firebase_admin.initialize_app(credentials.ApplicationDefault())
 
 class main():
-    def __init__(self, eps, ticker):
+    def __init__(self, ticker, eps, sales):
         self.price_dir = "other_data/price"
         self.analysis_dir = "other_data/analysis"
         self.out_dir = "analysis_output"
-        self.eps = eps
         self.ticker = ticker
+        self.eps = eps
+        self.sales = sales
         self.conditions_df = pd.Series()
-        self.ingest_data(eps, ticker)
+        self.sales_data = {}
+        self.ingest_data(eps, sales, ticker)
         self.run()
 
     def run(self):
-        quarters = [1,2,3,4]
-        curr_q = self.eps.quarter.iloc[-1]
+        # quarters = [1,2,3,4]
+        # curr_q = self.eps.quarter.iloc[-1]
 
         ## RULES:
         # Minimum eps gain past 2 q's: 40%
@@ -59,7 +61,7 @@ class main():
 
         # "Typical" eps vs recent eps:
         self.eps['median_eps_growth'] = self.eps['pct_change'].expanding().median()
-        self.conditions_df['2q_eps_vs_typical'] = (self.eps['median_eps_growth'].iloc[-2:] > 2).all()
+        self.conditions_df['2q_eps_vs_typical'] = (self.eps['median_eps_growth'].iloc[-2:] > .6).all()
         # self.eps[['pct_change','median_eps_growth']].plot()
         # plt.show()
 
@@ -67,29 +69,48 @@ class main():
         annual_eps_growth = self.calc_pct_change(self.annual_eps['reportedEPS'])
         self.conditions_df['annual_eps_growth'] = annual_eps_growth.iloc[-3:].sum() >= .6
 
-        return self.conditions_df
+        # Sales data
+        self.sales_data['4q_sales_growth'] = list(self.sales['pct_change'].iloc[-4:])
+        self.sales_data['12q_sales'] = list(self.sales['totalRevenue'].iloc[-12:])
+        self.sales_data['12q_profit_margin'] = list(self.sales['profit_margin'].iloc[-12:])
 
-    def ingest_data(self, eps, ticker):
-        eps.fiscalDateEnding = pd.to_datetime(eps.fiscalDateEnding)
-        eps.reportedDate = pd.to_datetime(eps.reportedDate)
 
-        # self.pricedat = yf.download(ticker, min(eps.fiscalDateEnding), datetime.datetime.today().strftime("%Y-%m-%d"))
-        # self.pricedat.columns = self.pricedat.columns.droplevel(1)
-        # self.pricedat.to_csv(f"{self.price_dir}/{ticker}_price.csv")
+        return self.conditions_df, self.sales_data
 
-        eps = eps.sort_values("fiscalDateEnding")
-        eps['quarter'] = eps.fiscalDateEnding.dt.quarter
-        eps['year'] = self.eps.fiscalDateEnding.dt.year
-        self.annual_eps = eps[['year']].copy()
-        self.annual_eps = eps.groupby("year").agg({"reportedEPS": "sum"})
-        for q in range(1, max(eps.quarter) + 1):
-            # eps.loc[eps.quarter == q, 'pct_change'] = eps.loc[eps.quarter == q, 'reportedEPS'].pct_change()
-            eps.loc[eps.quarter == q, 'pct_change'] = self.calc_pct_change(eps.loc[eps.quarter == q, 'reportedEPS'])
+    def ingest_data(self, eps, sales, ticker):
+        try:
+            eps.fiscalDateEnding = pd.to_datetime(eps.fiscalDateEnding)
+            eps.reportedDate = pd.to_datetime(eps.reportedDate)
+            sales.fiscalDateEnding = pd.to_datetime(sales.fiscalDateEnding)
+            sales['profit_margin'] = sales['netIncome'] / sales['totalRevenue']
 
-        # analysis = eps.merge(self.pricedat['Close'].copy(), how='left', left_on="reportedDate", right_index=True)
-        eps.to_csv(f"{self.analysis_dir}/{ticker}_analysis.csv")
+            # self.pricedat = yf.download(ticker, min(eps.fiscalDateEnding), datetime.datetime.today().strftime("%Y-%m-%d"))
+            # self.pricedat.columns = self.pricedat.columns.droplevel(1)
+            # self.pricedat.to_csv(f"{self.price_dir}/{ticker}_price.csv")
 
-        self.eps = eps.copy()
+            eps = eps.sort_values("fiscalDateEnding")
+            sales = sales.sort_values("fiscalDateEnding")
+            eps['quarter'] = eps.fiscalDateEnding.dt.quarter
+            eps['year'] = eps.fiscalDateEnding.dt.year
+            sales['year'] = sales.fiscalDateEnding.dt.year
+            sales['quarter'] = sales.fiscalDateEnding.dt.quarter
+
+            self.annual_eps = eps[['year']].copy()
+            self.annual_eps = eps.groupby("year").agg({"reportedEPS": "sum"})
+            for q in range(1, max(eps.quarter) + 1):
+                # eps.loc[eps.quarter == q, 'pct_change'] = eps.loc[eps.quarter == q, 'reportedEPS'].pct_change()
+                eps.loc[eps.quarter == q, 'pct_change'] = self.calc_pct_change(eps.loc[eps.quarter == q, 'reportedEPS'])
+                sales.loc[sales.quarter == q, 'pct_change'] = self.calc_pct_change(sales.loc[sales.quarter == q, 'totalRevenue'])
+
+            # analysis = eps.merge(self.pricedat['Close'].copy(), how='left', left_on="reportedDate", right_index=True)
+            eps.to_csv(f"{self.analysis_dir}/{ticker}_analysis.csv")
+            sales.to_csv(f"{self.analysis_dir}/{ticker}_sales.csv")
+
+            self.eps = eps.copy()
+            self.sales = sales.copy()
+        except Exception as e:
+            print()
+
 
     def calc_pct_change(self, s: pd.Series):
         result = []
