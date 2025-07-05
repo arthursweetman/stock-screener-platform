@@ -11,8 +11,11 @@ yahoo-fin = "*"
 requests-html = "*"
 yfinance = "*"
 matplotlib = "*"
+google-cloud-firestore = "*"
+firebase-admin = "*"
 
 [dev-packages]
+tqdm = "*"
 
 [requires]
 python_version = "3.12"
