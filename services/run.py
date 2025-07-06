@@ -11,233 +11,460 @@ import datetime
 import tqdm
 import json
 import shutil
+from typing import Dict, List, Any, Optional
+from dataclasses import dataclass
 
-curr_date = datetime.datetime.strptime("2023-07-01", "%Y-%m-%d")
 
-# Initialize Firebase Admin SDK with service account key
-# This is the recommended approach for local development
-service_account_path = "stonks-420620-27afe36c93eb.json"
+@dataclass
+class Config:
+    """Configuration settings for the stock analysis system."""
+    start_date: datetime.datetime = datetime.datetime.strptime("2023-07-01", "%Y-%m-%d")
+    service_account_path: str = "stonks-420620-27afe36c93eb.json"
+    project_id: str = "stonks-420620"
+    eps_dir: str = "alphavantage_output/EARNINGS/nasdaq"
+    sales_dir: str = "alphavantage_output/INCOME_STATEMENT/nasdaq"
+    analysis_dir: str = "other_data/analysis"
+    output_dir: str = "analysis_output"
 
-# Force clean initialization by deleting any existing apps
-try:
-    # Delete the default app if it exists
-    firebase_admin.delete_app(firebase_admin.get_app())
-except ValueError:
-    # No app exists, which is fine
-    pass
 
-try:
-    # Use the service account key file with explicit project ID
-    cred = credentials.Certificate(service_account_path)
-    firebase_admin.initialize_app(cred, {
-        'projectId': 'stonks-420620'
-    })
-    print("Firebase Admin SDK initialized successfully with service account key")
-except FileNotFoundError:
-    print(f"Service account key file not found: {service_account_path}")
-    print("Please ensure the service account key file is in the correct location")
-    exit(1)
-except Exception as e:
-    print(f"Error initializing Firebase Admin SDK: {e}")
-    exit(1)
-
-def initialize_firebase():
-    try:
-        db = firestore.client()
-        print("Firestore client created successfully")
-
-        # Test the connection by accessing a collection
-        products_ref = db.collection('active-picks')
-        docs = products_ref.stream()
-
-        print("Connected to Firestore successfully!")
-        print("Documents in 'active-picks' collection:")
+class FirebaseManager:
+    """Manages Firebase/Firestore connections and operations."""
+    
+    def __init__(self, config: Config):
+        """
+        Initialize Firebase connection.
         
-        doc_count = 0
-        for doc in docs:
-            print(f"{doc.id} => {doc.to_dict()}")
-            doc_count += 1
-        
-        if doc_count == 0:
-            print("No documents found in 'active-picks' collection")
-        return db
-            
-    except Exception as e:
-        print(f"Error connecting to Firestore: {e}")
-
-
-def clear_collection(db, collection_name, batch_size=500):
-    """
-    Clear all documents in a Firestore collection using batch operations.
+        Args:
+            config: Configuration object containing Firebase settings
+        """
+        self.config = config
+        self.db = None
+        self._initialize_firebase()
     
-    Args:
-        db: Firestore client
-        collection_name: Name of the collection to clear
-        batch_size: Number of documents to delete in each batch (max 500)
-    
-    Returns:
-        int: Number of documents deleted
-    """
-    collection_ref = db.collection(collection_name)
-    deleted_count = 0
-    
-    # Get all documents in the collection
-    docs = collection_ref.stream()
-    
-    # Process in batches
-    batch = db.batch()
-    batch_count = 0
-    
-    for doc in docs:
-        batch.delete(doc.reference)
-        batch_count += 1
-        deleted_count += 1
-        
-        # Commit batch when it reaches the limit
-        if batch_count >= batch_size:
-            batch.commit()
-            print(f"Deleted batch of {batch_count} documents from {collection_name}")
-            batch = db.batch()
-            batch_count = 0
-    
-    # Commit any remaining documents
-    if batch_count > 0:
-        batch.commit()
-        print(f"Deleted final batch of {batch_count} documents from {collection_name}")
-    
-    print(f"Total deleted: {deleted_count} documents from {collection_name}")
-    return deleted_count
-
-
-def update_firebase(db, curr_data, curr_date):
-    # Compare the current conditions_df with the one in firebase
-    # If the conditions_df is different, update the firebase and record any new tickers that are added
-    # If there are any tickers that are removed, record them
-    # If the conditions_df is the same, do nothing
-    active_picks = db.collection('active-picks')
-    docs = active_picks.stream()
-    old_data = {}
-    for doc in docs:
-        old_data[doc.id] = doc.to_dict()
-    
-    # Find all tickers that are in the new data but not in the old data
-    new_tickers = set(curr_data.keys()) - set(old_data.keys())
-    output = []
-    sales_output = []
-    out_dir = f"analysis_output/new_tickers_{curr_date.strftime('%Y-%m-%d')}"
-    out_subdir = f"{out_dir}/data"
-    os.makedirs(out_dir, exist_ok=True)
-    os.makedirs(out_subdir, exist_ok=True)
-
-    # Find the price of all the tickers on this date using yfinance (for DEV purposes only)
-    for ticker in new_tickers:
+    def _initialize_firebase(self) -> None:
+        """Initialize Firebase Admin SDK with proper error handling."""
+        # Force clean initialization by deleting any existing apps
         try:
-            ticker_data = yf.Ticker(ticker)
-            # Obtain the price of the ticker on the current date and only the current date
-            price = ticker_data.history(period='1d',
-                                        start=curr_date,
-                                        end=curr_date+datetime.timedelta(days=7)
-                                        )['Close'].iloc[0]
-            # Obtain price of this ticker today
-            today_price = ticker_data.history(period='1d',
-                                              start=datetime.datetime.today()-datetime.timedelta(days=7),
-                                              end=datetime.datetime.today()
-                                              )['Close'].iloc[-1]
-
-            # Save the data
-            sales_support = ((curr_data[ticker]['sales_data']['4q_sales_growth'][-1] >= 0.25) or
-                             (pd.Series(curr_data[ticker]['sales_data']['4q_sales_growth']).diff().iloc[-3:]>0).all())
-            output.append({
-                'ticker': ticker,
-                'buy_price': price,
-                'curr_price': today_price,
-                'sales_support': sales_support,
-                'prev_q_sales_growth': round(curr_data[ticker]['sales_data']['4q_sales_growth'][-1], 2),
-                'buy_date': curr_date
+            firebase_admin.delete_app(firebase_admin.get_app())
+        except ValueError:
+            # No app exists, which is fine
+            pass
+        
+        try:
+            # Use the service account key file with explicit project ID
+            cred = credentials.Certificate(self.config.service_account_path)
+            firebase_admin.initialize_app(cred, {
+                'projectId': self.config.project_id
             })
-            sales_output.append({
-                'ticker': ticker,
-                'sales_data': curr_data[ticker]['sales_data']
-            })
-            # Create a new directory for the ticker in the analysis_output directory
-            # Copy the eps, sales, and analysis data to the new directory
-            shutil.copy(f"alphavantage_output/EARNINGS/nasdaq/{ticker}.csv", f"{out_subdir}/{ticker}_eps.csv")
-            shutil.copy(f"alphavantage_output/INCOME_STATEMENT/nasdaq/{ticker}.csv", f"{out_subdir}/{ticker}_sales.csv")
-            shutil.copy(f"other_data/analysis/{ticker}_analysis.csv", f"{out_subdir}/{ticker}_analysis.csv")
-
+            print("Firebase Admin SDK initialized successfully with service account key")
+        except FileNotFoundError:
+            print(f"Service account key file not found: {self.config.service_account_path}")
+            print("Please ensure the service account key file is in the correct location")
+            exit(1)
         except Exception as e:
-            print(f"Error getting price data for {ticker}: {e}")
-
-    # Save the output to CSV
-    if output:
-        pd.DataFrame(output).to_csv(f"{out_dir}/new_tickers.csv", index=False)
-    if sales_output:
-        with open(f"{out_dir}/sales_output.json", "w") as f:
-            json.dump(sales_output, f, indent=4)
-
-    # Clear the collection using the utility function
-    clear_collection(db, 'active-picks')
-
-    # Add the new tickers to the firebase
-    for ticker in curr_data.keys():
-        db.collection('active-picks').document(ticker).set(curr_data[ticker])
+            print(f"Error initializing Firebase Admin SDK: {e}")
+            exit(1)
     
-    # Record any new tickers that are added
-    for ticker in new_tickers:
-        db.collection('new-tickers').add({'ticker': ticker, 'date_added': curr_date})
+    def get_client(self) -> firestore.Client:
+        """Get Firestore client with connection test."""
+        if self.db is None:
+            try:
+                self.db = firestore.client()
+                print("Firestore client created successfully")
+                
+                # Test the connection
+                self._test_connection()
+                
+            except Exception as e:
+                print(f"Error connecting to Firestore: {e}")
+                raise
+        
+        return self.db
+    
+    def _test_connection(self) -> None:
+        """Test Firestore connection by accessing a collection."""
+        try:
+            products_ref = self.db.collection('active-picks')
+            docs = products_ref.stream()
+            
+            print("Connected to Firestore successfully!")
+            print("Documents in 'active-picks' collection:")
+            
+            doc_count = 0
+            for doc in docs:
+                print(f"{doc.id} => {doc.to_dict()}")
+                doc_count += 1
+            
+            if doc_count == 0:
+                print("No documents found in 'active-picks' collection")
+                
+        except Exception as e:
+            print(f"Error testing Firestore connection: {e}")
+    
+    def clear_collection(self, collection_name: str, batch_size: int = 500) -> int:
+        """
+        Clear all documents in a Firestore collection using batch operations.
+        
+        Args:
+            collection_name: Name of the collection to clear
+            batch_size: Number of documents to delete in each batch (max 500)
+        
+        Returns:
+            Number of documents deleted
+        """
+        collection_ref = self.db.collection(collection_name)
+        deleted_count = 0
+        
+        # Get all documents in the collection
+        docs = collection_ref.stream()
+        
+        # Process in batches
+        batch = self.db.batch()
+        batch_count = 0
+        
+        for doc in docs:
+            batch.delete(doc.reference)
+            batch_count += 1
+            deleted_count += 1
+            
+            # Commit batch when it reaches the limit
+            if batch_count >= batch_size:
+                batch.commit()
+                print(f"Deleted batch of {batch_count} documents from {collection_name}")
+                batch = self.db.batch()
+                batch_count = 0
+        
+        # Commit any remaining documents
+        if batch_count > 0:
+            batch.commit()
+            print(f"Deleted final batch of {batch_count} documents from {collection_name}")
+        
+        print(f"Total deleted: {deleted_count} documents from {collection_name}")
+        return deleted_count
 
-    return output
 
-
-def run(curr_date):
-    curr_data = {}
-    eps_dir = "alphavantage_output/EARNINGS/nasdaq"
-    sales_dir = "alphavantage_output/INCOME_STATEMENT/nasdaq"
-    out_dir = "analysis_output"
-    tickers = [t.split(".")[0] for t in os.listdir(eps_dir) if t.split(".")[-1] == "csv"]
-
-    for ticker in tqdm.tqdm(tickers):
-        eps = pd.read_csv(f"{eps_dir}/{ticker}.csv")
-        sales = pd.read_csv(f"{sales_dir}/{ticker}.csv")
-
-        if eps.empty or sales.empty:
-            # print(f"{ticker} eps data is empty")
-            continue
-        else:
-            # If in DEV, delete all eps data and sales data AFTER curr_date
+class StockDataProcessor:
+    """Processes stock data and performs analysis."""
+    
+    def __init__(self, config: Config):
+        """
+        Initialize the stock data processor.
+        
+        Args:
+            config: Configuration object
+        """
+        self.config = config
+    
+    def get_tickers(self) -> List[str]:
+        """Get list of available tickers from EPS directory."""
+        try:
+            return [t.split(".")[0] for t in os.listdir(self.config.eps_dir) 
+                   if t.split(".")[-1] == "csv"]
+        except FileNotFoundError:
+            print(f"EPS directory not found: {self.config.eps_dir}")
+            return []
+    
+    def load_stock_data(self, ticker: str, curr_date: datetime.datetime) -> Optional[Dict[str, pd.DataFrame]]:
+        """
+        Load EPS and sales data for a ticker.
+        
+        Args:
+            ticker: Stock ticker symbol
+            curr_date: Current analysis date
+            
+        Returns:
+            Dictionary containing EPS and sales DataFrames, or None if data unavailable
+        """
+        try:
+            eps_path = f"{self.config.eps_dir}/{ticker}.csv"
+            sales_path = f"{self.config.sales_dir}/{ticker}.csv"
+            
+            eps = pd.read_csv(eps_path)
+            sales = pd.read_csv(sales_path)
+            
+            if eps.empty or sales.empty:
+                return None
+            
+            # Filter data to current date
             eps = eps.loc[pd.to_datetime(eps.reportedDate) <= curr_date]
             sales = sales.loc[pd.to_datetime(sales.fiscalDateEnding) <= curr_date]
+            
             if eps.empty or sales.empty:
-                # print(f"{ticker} eps data is empty")
+                return None
+            
+            return {'eps': eps, 'sales': sales}
+            
+        except Exception as e:
+            print(f"Error loading data for {ticker}: {e}")
+            return None
+    
+    def analyze_ticker(self, ticker: str, stock_data: Dict[str, pd.DataFrame]) -> Optional[StockAnalyzer]:
+        """
+        Analyze a single ticker.
+        
+        Args:
+            ticker: Stock ticker symbol
+            stock_data: Dictionary containing EPS and sales DataFrames
+            
+        Returns:
+            StockAnalyzer instance if analysis successful, None otherwise
+        """
+        try:
+            analyzer = StockAnalyzer(ticker, stock_data['eps'], stock_data['sales'])
+            
+            # Check if stock meets criteria
+            if analyzer.meets_criteria(min_conditions=4):
+                return analyzer
+            
+            return None
+            
+        except Exception as e:
+            print(f"Error analyzing {ticker}: {e}")
+            return None
+    
+    def process_all_tickers(self, curr_date: datetime.datetime) -> Dict[str, Any]:
+        """
+        Process all available tickers and return analysis results.
+        
+        Args:
+            curr_date: Current analysis date
+            
+        Returns:
+            Dictionary containing analysis results for qualifying stocks
+        """
+        curr_data = {}
+        tickers = self.get_tickers()
+        
+        print(f"Processing {len(tickers)} tickers...")
+        
+        for ticker in tqdm.tqdm(tickers, desc="Analyzing stocks"):
+            stock_data = self.load_stock_data(ticker, curr_date)
+            
+            if stock_data is None:
                 continue
+            
+            analyzer = self.analyze_ticker(ticker, stock_data)
+            
+            if analyzer is not None:
+                curr_data[ticker] = analyzer.conditions_df.to_dict()
+                curr_data[ticker]['sales_data'] = analyzer.sales_metrics
+        
+        print(f"Found {len(curr_data)} qualifying stocks")
+        return curr_data
 
 
-        process = StockAnalyzer(ticker, eps, sales)
-        if (process.conditions_df.sum() >= 4) & process.conditions_df['2q_eps_growth']:
-            # process.conditions_df.to_csv(f"{out_dir}/{ticker}_output.csv")
-            # update the current data dict with ticker and eps information+sales information
-            curr_data[ticker] = process.conditions_df.to_dict()
-            curr_data[ticker]['sales_data'] = process.sales_metrics
+class DataExporter:
+    """Handles data export and file operations."""
+    
+    def __init__(self, config: Config):
+        """
+        Initialize the data exporter.
+        
+        Args:
+            config: Configuration object
+        """
+        self.config = config
+    
+    def export_new_tickers_data(self, new_tickers: List[str], curr_date: datetime.datetime, 
+                               curr_data: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """
+        Export data for new tickers including price information.
+        
+        Args:
+            new_tickers: List of new ticker symbols
+            curr_date: Current analysis date
+            curr_data: Current analysis data
+            
+        Returns:
+            List of dictionaries containing ticker data
+        """
+        output = []
+        out_dir = f"{self.config.output_dir}/new_tickers_{curr_date.strftime('%Y-%m-%d')}"
+        out_subdir = f"{out_dir}/data"
+        
+        os.makedirs(out_dir, exist_ok=True)
+        os.makedirs(out_subdir, exist_ok=True)
+        
+        for ticker in new_tickers:
+            try:
+                ticker_data = yf.Ticker(ticker)
+                
+                # Get historical price data
+                price = self._get_historical_price(ticker_data, curr_date)
+                today_price = self._get_current_price(ticker_data)
+                
+                # Calculate sales support
+                sales_support = self._calculate_sales_support(curr_data[ticker])
+                
+                # Create output record
+                output_record = {
+                    'ticker': ticker,
+                    'buy_price': price,
+                    'curr_price': today_price,
+                    'sales_support': sales_support,
+                    'prev_q_sales_growth': round(curr_data[ticker]['sales_data']['4q_sales_growth'][-1], 2),
+                    'buy_date': curr_date
+                }
+                output.append(output_record)
+                
+                # Copy analysis files
+                self._copy_analysis_files(ticker, out_subdir)
+                
+            except Exception as e:
+                print(f"Error processing {ticker}: {e}")
+        
+        # Save output files
+        self._save_output_files(output, out_dir)
+        
+        return output
+    
+    def _get_historical_price(self, ticker_data: yf.Ticker, curr_date: datetime.datetime) -> float:
+        """Get historical price for a specific date."""
+        try:
+            price_data = ticker_data.history(
+                period='1d',
+                start=curr_date,
+                end=curr_date + datetime.timedelta(days=7)
+            )
+            return price_data['Close'].iloc[0]
+        except Exception as e:
+            print(f"Error getting historical price: {e}")
+            return 0.0
+    
+    def _get_current_price(self, ticker_data: yf.Ticker) -> float:
+        """Get current price."""
+        try:
+            price_data = ticker_data.history(
+                period='1d',
+                start=datetime.datetime.today() - datetime.timedelta(days=7),
+                end=datetime.datetime.today()
+            )
+            return price_data['Close'].iloc[-1]
+        except Exception as e:
+            print(f"Error getting current price: {e}")
+            return 0.0
+    
+    def _calculate_sales_support(self, ticker_data: Dict[str, Any]) -> bool:
+        """Calculate if sales support criteria are met."""
+        try:
+            sales_growth = ticker_data['sales_data']['4q_sales_growth'][-1]
+            recent_growth = pd.Series(ticker_data['sales_data']['4q_sales_growth']).diff().iloc[-3:]
+            
+            return (sales_growth >= 0.25) or (recent_growth > 0).all()
+        except Exception:
+            return False
+    
+    def _copy_analysis_files(self, ticker: str, out_subdir: str) -> None:
+        """Copy analysis files to output directory."""
+        try:
+            shutil.copy(f"{self.config.eps_dir}/{ticker}.csv", f"{out_subdir}/{ticker}_eps.csv")
+            shutil.copy(f"{self.config.sales_dir}/{ticker}.csv", f"{out_subdir}/{ticker}_sales.csv")
+            shutil.copy(f"{self.config.analysis_dir}/{ticker}_analysis.csv", f"{out_subdir}/{ticker}_analysis.csv")
+        except Exception as e:
+            print(f"Error copying files for {ticker}: {e}")
+    
+    def _save_output_files(self, output: List[Dict[str, Any]], out_dir: str) -> None:
+        """Save output data to files."""
+        if output:
+            pd.DataFrame(output).to_csv(f"{out_dir}/new_tickers.csv", index=False)
 
-    return curr_data
 
+class StockAnalysisSystem:
+    """Main system class that orchestrates the entire analysis process."""
+    
+    def __init__(self, config: Config):
+        """
+        Initialize the stock analysis system.
+        
+        Args:
+            config: Configuration object
+        """
+        self.config = config
+        self.firebase_manager = FirebaseManager(config)
+        self.data_processor = StockDataProcessor(config)
+        self.data_exporter = DataExporter(config)
+        self.db = self.firebase_manager.get_client()
+    
+    def update_firebase(self, curr_data: Dict[str, Any], curr_date: datetime.datetime) -> List[Dict[str, Any]]:
+        """
+        Update Firebase with current analysis results.
+        
+        Args:
+            curr_data: Current analysis data
+            curr_date: Current analysis date
+            
+        Returns:
+            List of new ticker data
+        """
+        # Get existing data from Firebase
+        active_picks = self.db.collection('active-picks')
+        docs = active_picks.stream()
+        old_data = {doc.id: doc.to_dict() for doc in docs}
+        
+        # Find new tickers
+        new_tickers = list(set(curr_data.keys()) - set(old_data.keys()))
+        
+        # Export data for new tickers
+        output = self.data_exporter.export_new_tickers_data(new_tickers, curr_date, curr_data)
+        
+        # Clear and update Firebase
+        self.firebase_manager.clear_collection('active-picks')
+        
+        # Add new data to Firebase
+        for ticker in curr_data.keys():
+            self.db.collection('active-picks').document(ticker).set(curr_data[ticker])
+        
+        # Record new tickers
+        for ticker in new_tickers:
+            self.db.collection('new-tickers').add({
+                'ticker': ticker, 
+                'date_added': curr_date
+            })
+        
+        return output
+    
+    def run_analysis(self, curr_date: datetime.datetime) -> Dict[str, Any]:
+        """
+        Run analysis for a specific date.
+        
+        Args:
+            curr_date: Date to analyze
+            
+        Returns:
+            Analysis results
+        """
+        print(f"Running analysis for {curr_date.strftime('%Y-%m-%d')}")
+        return self.data_processor.process_all_tickers(curr_date)
+    
+    def run_historical_analysis(self) -> None:
+        """Run analysis for the entire historical period."""
+        curr_date = self.config.start_date
+        
+        while curr_date < datetime.datetime.now():
+            print(f"\n{'='*50}")
+            print(f"Processing date: {curr_date.strftime('%Y-%m-%d')}")
+            print(f"{'='*50}")
+            
+            # Run analysis
+            curr_data = self.run_analysis(curr_date)
+            
+            # Update Firebase
+            if curr_data:
+                self.update_firebase(curr_data, curr_date)
+            
+            # Move to next month
+            curr_date += datetime.timedelta(days=30)
+
+
+def main():
+    """Main entry point for the stock analysis system."""
+    # Initialize configuration
+    config = Config()
+    
+    # Create and run the analysis system
+    system = StockAnalysisSystem(config)
+    system.run_historical_analysis()
 
 
 if __name__ == "__main__":
-    # Simulate a run through time, iterating one month at a time
-    #     1. Get all eps data for the current month
-    #     2. Run the main function
-    #     3. Update the firebase with the results
-    #     4. Wait for one month
-    #     5. Repeat
-    db = initialize_firebase()
-
-    while curr_date < datetime.datetime.now():
-        print(curr_date.strftime("%Y-%m-%d"))
-        curr_data = run(curr_date)
-
-        # After the run is complete for this current date, compare the current data with the previous
-        # existing data recorded in Firebase
-        update_firebase(db, curr_data, curr_date)
-
-        curr_date += datetime.timedelta(days=30)
+    main()
