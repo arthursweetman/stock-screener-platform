@@ -6,7 +6,7 @@ import yfinance as yf
 import os
 import firebase_admin
 from firebase_admin import credentials, firestore
-from main import main
+from main import StockAnalyzer
 import datetime
 import tqdm
 import json
@@ -212,12 +212,12 @@ def run(curr_date):
                 continue
 
 
-        process = main(ticker, eps, sales)
+        process = StockAnalyzer(ticker, eps, sales)
         if (process.conditions_df.sum() >= 4) & process.conditions_df['2q_eps_growth']:
             # process.conditions_df.to_csv(f"{out_dir}/{ticker}_output.csv")
             # update the current data dict with ticker and eps information+sales information
             curr_data[ticker] = process.conditions_df.to_dict()
-            curr_data[ticker]['sales_data'] = process.sales_data
+            curr_data[ticker]['sales_data'] = process.sales_metrics
 
     return curr_data
 
