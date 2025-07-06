@@ -10,6 +10,7 @@ from main import main
 import datetime
 import tqdm
 import json
+import shutil
 
 curr_date = datetime.datetime.strptime("2023-07-01", "%Y-%m-%d")
 
@@ -123,6 +124,10 @@ def update_firebase(db, curr_data, curr_date):
     new_tickers = set(curr_data.keys()) - set(old_data.keys())
     output = []
     sales_output = []
+    out_dir = f"analysis_output/new_tickers_{curr_date.strftime('%Y-%m-%d')}"
+    out_subdir = f"{out_dir}/data"
+    os.makedirs(out_dir, exist_ok=True)
+    os.makedirs(out_subdir, exist_ok=True)
 
     # Find the price of all the tickers on this date using yfinance (for DEV purposes only)
     for ticker in new_tickers:
@@ -154,15 +159,20 @@ def update_firebase(db, curr_data, curr_date):
                 'ticker': ticker,
                 'sales_data': curr_data[ticker]['sales_data']
             })
+            # Create a new directory for the ticker in the analysis_output directory
+            # Copy the eps, sales, and analysis data to the new directory
+            shutil.copy(f"alphavantage_output/EARNINGS/nasdaq/{ticker}.csv", f"{out_subdir}/{ticker}_eps.csv")
+            shutil.copy(f"alphavantage_output/INCOME_STATEMENT/nasdaq/{ticker}.csv", f"{out_subdir}/{ticker}_sales.csv")
+            shutil.copy(f"other_data/analysis/{ticker}_analysis.csv", f"{out_subdir}/{ticker}_analysis.csv")
 
         except Exception as e:
             print(f"Error getting price data for {ticker}: {e}")
 
     # Save the output to CSV
     if output:
-        pd.DataFrame(output).to_csv(f"analysis_output/new_tickers_{curr_date.strftime('%Y-%m-%d')}.csv", index=False)
+        pd.DataFrame(output).to_csv(f"{out_dir}/new_tickers.csv", index=False)
     if sales_output:
-        with open(f"analysis_output/sales_output_{curr_date.strftime('%Y-%m-%d')}.json", "w") as f:
+        with open(f"{out_dir}/sales_output.json", "w") as f:
             json.dump(sales_output, f, indent=4)
 
     # Clear the collection using the utility function
