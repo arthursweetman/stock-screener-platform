@@ -6,7 +6,12 @@ import yfinance as yf
 import os
 import firebase_admin
 from firebase_admin import credentials, firestore
+import time
 from typing import Tuple, Dict, Any
+from logging_config import setup_logging, get_logger, log_performance, log_error_with_context
+
+# Initialize logger
+logger = setup_logging(log_level="INFO", log_file="stock_analysis.log")
 
 
 if not firebase_admin._apps: # Avoids re-initializing if running in an environment that might call this multiple times
@@ -80,7 +85,7 @@ class StockAnalyzer:
             self._save_processed_data()
             
         except Exception as e:
-            print(f"Error processing data for {self.ticker}: {e}")
+            logger.error(f"Error processing data for {self.ticker}: {e}")
     
     def _add_time_columns(self) -> None:
         """Add year and quarter columns to the data."""
@@ -237,7 +242,7 @@ class StockAnalyzer:
             # TODO: Compare profit margins against those of other companies in this stock's industry group
             
         except Exception as e:
-            print(f"Error calculating supplementary metrics for {self.ticker}: {e}")
+            logger.error(f"Error calculating supplementary metrics for {self.ticker}: {e}")
             supplementary_metrics = {
                 'roe_metrics': None,
                 'cash_flow_metrics': None,
@@ -274,7 +279,7 @@ class StockAnalyzer:
             }
             
         except Exception as e:
-            print(f"Error calculating ROE: {e}")
+            logger.error(f"Error calculating ROE: {e}")
             return {'current_roe': None}
     
     def _calculate_cash_flow_per_share(self) -> Dict[str, Any]:
@@ -287,42 +292,38 @@ class StockAnalyzer:
         try:
             # Get required data and merge in one step
             cash_flow_info = pd.merge(
-                self.balance_sheet[['fiscalDateEnding', 'commonSharesOutstanding']],
+                self.balance_sheet[['fiscalDateEnding', 'commonStockSharesOutstanding']],
                 self.sales_data[['fiscalDateEnding', 'netIncome', 'depreciationAndAmortization']],
                 on='fiscalDateEnding'
             ).dropna()
             
             # Calculate cash flow per share
             cash_flow_info['cfps'] = (cash_flow_info['netIncome'] + 
-                                    cash_flow_info['depreciationAndAmortization']) / cash_flow_info['commonSharesOutstanding']
-            current_cfps = cash_flow_info['cfps'].iloc[-1]
-
-            # Calculate annual cash flow per share
-            cash_flow_info['year'] = pd.to_datetime(cash_flow_info['fiscalDateEnding']).dt.year
-            annual_cfps = cash_flow_info.groupby('year')['cfps'].sum()
+                                    cash_flow_info['depreciationAndAmortization']) / cash_flow_info['commonStockSharesOutstanding']
+            
+            # Obtain eps and compare with cfps
+            eps_info = self.eps_data.loc[:, ['fiscalDateEnding', 'reportedEPS']].dropna()
+            cfps_vs_eps = pd.merge(eps_info, cash_flow_info, on='fiscalDateEnding', how='inner')
+            cfps_vs_eps['cfps_vs_eps'] = (cfps_vs_eps['cfps'] / cfps_vs_eps['reportedEPS']) - 1
             
             if len(cash_flow_info) == 0:
-                return {'0q_cfps': None, '0y_cfps': None, '-1y_cfps': None, '-2y_cfps': None, '-3y_cfps': None, '-4y_cfps': None}
-            
-            # Safely get values with bounds checking
-            current_year_cfps = round(annual_cfps.iloc[-1], 2) if len(annual_cfps) >= 1 else None
-            one_year_ago_cfps = round(annual_cfps.iloc[-2], 2) if len(annual_cfps) >= 2 else None 
-            two_years_ago_cfps = round(annual_cfps.iloc[-3], 2) if len(annual_cfps) >= 3 else None
-            three_years_ago_cfps = round(annual_cfps.iloc[-4], 2) if len(annual_cfps) >= 4 else None
-            four_years_ago_cfps = round(annual_cfps.iloc[-5], 2) if len(annual_cfps) >= 5 else None
+                return {'0q_cfps_vs_eps': None, '-1q_cfps_vs_eps': None, '-2q_cfps_vs_eps': None, '0q_eps': None, '-1q_eps': None, '-2q_eps': None, '0q_cfps': None, '-1q_cfps': None, '-2q_cfps': None}
             
             return {
-                '0q_cfps': round(current_cfps, 2) if current_cfps is not None else None,
-                '0y_cfps': current_year_cfps,
-                '-1y_cfps': one_year_ago_cfps,
-                '-2y_cfps': two_years_ago_cfps, 
-                '-3y_cfps': three_years_ago_cfps,
-                '-4y_cfps': four_years_ago_cfps
+                '0q_cfps_vs_eps': round(cfps_vs_eps['cfps_vs_eps'].iloc[-1], 2) if cfps_vs_eps['cfps_vs_eps'].iloc[-1] is not None else None,
+                '-1q_cfps_vs_eps': round(cfps_vs_eps['cfps_vs_eps'].iloc[-2], 2) if cfps_vs_eps['cfps_vs_eps'].iloc[-2] is not None else None,
+                '-2q_cfps_vs_eps': round(cfps_vs_eps['cfps_vs_eps'].iloc[-3], 2) if cfps_vs_eps['cfps_vs_eps'].iloc[-3] is not None else None, 
+                '0q_eps': round(eps_info['reportedEPS'].iloc[-1], 2) if eps_info['reportedEPS'].iloc[-1] is not None else None,
+                '-1q_eps': round(eps_info['reportedEPS'].iloc[-2], 2) if eps_info['reportedEPS'].iloc[-2] is not None else None,
+                '-2q_eps': round(eps_info['reportedEPS'].iloc[-3], 2) if eps_info['reportedEPS'].iloc[-3] is not None else None,
+                '0q_cfps': round(cash_flow_info['cfps'].iloc[-1], 2) if cash_flow_info['cfps'].iloc[-1] is not None else None,
+                '-1q_cfps': round(cash_flow_info['cfps'].iloc[-2], 2) if cash_flow_info['cfps'].iloc[-2] is not None else None,
+                '-2q_cfps': round(cash_flow_info['cfps'].iloc[-3], 2) if cash_flow_info['cfps'].iloc[-3] is not None else None,
             }
             
         except Exception as e:
-            print(f"Error calculating cash flow per share: {e}")
-            return {'0q_cfps': None, '0y_cfps': None, '-1y_cfps': None, '-2y_cfps': None, '-3y_cfps': None, '-4y_cfps': None}
+            logger.error(f"Error calculating cash flow per share: {e}")
+            return {'0q_cfps_vs_eps': None, '-1q_cfps_vs_eps': None, '-2q_cfps_vs_eps': None, '0q_eps': None, '-1q_eps': None, '-2q_eps': None, '0q_cfps': None, '-1q_cfps': None, '-2q_cfps': None}
     
     def _calculate_stability_metrics(self) -> Dict[str, Any]:
         """
@@ -348,14 +349,14 @@ class StockAnalyzer:
             # 1. Earnings consistency (standard deviation of EPS)
             eps_std = recent_eps.std()
             eps_mean = recent_eps.mean()
-            earnings_volatility = eps_std / eps_mean if eps_mean != 0 else None
+            earnings_volatility = eps_std / eps_mean if eps_mean != 0 and eps_mean is not None else None
             
             # 2. Positive quarters ratio
             positive_quarters = (recent_eps > 0).sum()
-            positive_quarters_ratio = positive_quarters / len(recent_eps)
+            positive_quarters_ratio = positive_quarters / len(recent_eps) if len(recent_eps) > 0 else None
             
             # 3. Earnings consistency (coefficient of variation)
-            earnings_consistency = 1 - (eps_std / abs(eps_mean)) if eps_mean != 0 else None
+            earnings_consistency = 1 - (eps_std / abs(eps_mean)) if eps_mean != 0 and eps_mean is not None else None
             
             # 4. Overall stability score (0-100)
             stability_score = 0
@@ -364,12 +365,13 @@ class StockAnalyzer:
             elif earnings_volatility is not None and earnings_volatility < 1.0:
                 stability_score += 20
             
-            if positive_quarters_ratio >= 0.9:
-                stability_score += 40
-            elif positive_quarters_ratio >= 0.8:
-                stability_score += 30
-            elif positive_quarters_ratio >= 0.7:
-                stability_score += 20
+            if positive_quarters_ratio is not None:
+                if positive_quarters_ratio >= 0.9:
+                    stability_score += 40
+                elif positive_quarters_ratio >= 0.8:
+                    stability_score += 30
+                elif positive_quarters_ratio >= 0.7:
+                    stability_score += 20
             
             if earnings_consistency is not None and earnings_consistency > 0.7:
                 stability_score += 30
@@ -379,12 +381,12 @@ class StockAnalyzer:
             return {
                 'earnings_consistency': round(earnings_consistency, 4) if earnings_consistency is not None else None,
                 'earnings_volatility': round(earnings_volatility, 4) if earnings_volatility is not None else None,
-                'positive_quarters_ratio': round(positive_quarters_ratio, 4),
+                'positive_quarters_ratio': round(positive_quarters_ratio, 4) if positive_quarters_ratio is not None else None,
                 'earnings_stability_score': stability_score
             }
             
         except Exception as e:
-            print(f"Error calculating stability metrics: {e}")
+            logger.error(f"Error calculating stability metrics: {e}")
             return {
                 'earnings_consistency': None,
                 'earnings_volatility': None,
@@ -404,21 +406,23 @@ class StockAnalyzer:
             gross_profit = self.sales_data['grossProfit'].dropna()
             total_revenue = self.sales_data['totalRevenue'].dropna()
             
+            current_gross_margin = None
+            avg_gross_margin_3y = None
             if len(gross_profit) > 0 and len(total_revenue) > 0:
-                current_gross_margin = gross_profit.iloc[-1] / total_revenue.iloc[-1]
-                avg_gross_margin_3y = (gross_profit.tail(12).sum() / total_revenue.tail(12).sum()) if len(gross_profit) >= 12 else None
-            else:
-                current_gross_margin = None
-                avg_gross_margin_3y = None
+                if total_revenue.iloc[-1] != 0:
+                    current_gross_margin = gross_profit.iloc[-1] / total_revenue.iloc[-1]
+                if len(gross_profit) >= 12 and total_revenue.tail(12).sum() != 0:
+                    avg_gross_margin_3y = gross_profit.tail(12).sum() / total_revenue.tail(12).sum()
             
             # Operating margin
             operating_income = self.sales_data['operatingIncome'].dropna()
+            current_operating_margin = None
+            avg_operating_margin_3y = None
             if len(operating_income) > 0 and len(total_revenue) > 0:
-                current_operating_margin = operating_income.iloc[-1] / total_revenue.iloc[-1]
-                avg_operating_margin_3y = (operating_income.tail(12).sum() / total_revenue.tail(12).sum()) if len(operating_income) >= 12 else None
-            else:
-                current_operating_margin = None
-                avg_operating_margin_3y = None
+                if total_revenue.iloc[-1] != 0:
+                    current_operating_margin = operating_income.iloc[-1] / total_revenue.iloc[-1]
+                if len(operating_income) >= 12 and total_revenue.tail(12).sum() != 0:
+                    avg_operating_margin_3y = operating_income.tail(12).sum() / total_revenue.tail(12).sum()
             
             return {
                 'current_gross_margin': round(current_gross_margin, 4) if current_gross_margin is not None else None,
@@ -428,7 +432,7 @@ class StockAnalyzer:
             }
             
         except Exception as e:
-            print(f"Error calculating profitability metrics: {e}")
+            logger.error(f"Error calculating profitability metrics: {e}")
             return {
                 'current_gross_margin': None,
                 'avg_gross_margin_3y': None,
@@ -508,7 +512,7 @@ if __name__ == "__main__":
             balance_sheet = pd.read_csv(f"{balance_sheet_dir}/{ticker}.csv")
             sales_data = pd.read_csv(f"{sales_dir}/{ticker}.csv")
             if eps_data.empty or balance_sheet.empty or sales_data.empty:
-                print(f"{ticker}: Data is empty")
+                logger.warning(f"{ticker}: Data is empty")
                 continue
             
             # Create analyzer instance
@@ -517,7 +521,7 @@ if __name__ == "__main__":
             # Check if stock meets criteria
             if analyzer.meets_criteria(min_conditions=5):
                 analyzer.conditions_df.to_csv(f"{out_dir}/{ticker}_output.csv")
-                print(f"{ticker}: Meets criteria")
+                logger.info(f"{ticker}: Meets criteria")
             
         except Exception as e:
-            print(f"Error processing {ticker}: {e}")
+            logger.error(f"Error processing {ticker}: {e}")

@@ -11,8 +11,13 @@ import datetime
 import tqdm
 import json
 import shutil
+import time
 from typing import Dict, List, Any, Optional
 from dataclasses import dataclass
+from logging_config import setup_logging, get_logger, log_performance, log_error_with_context
+
+# Initialize logger
+logger = setup_logging(log_level="INFO", log_file="stock_analysis.log")
 
 
 @dataclass
@@ -57,13 +62,13 @@ class FirebaseManager:
             firebase_admin.initialize_app(cred, {
                 'projectId': self.config.project_id
             })
-            print("Firebase Admin SDK initialized successfully with service account key")
+            logger.info("Firebase Admin SDK initialized successfully with service account key")
         except FileNotFoundError:
-            print(f"Service account key file not found: {self.config.service_account_path}")
-            print("Please ensure the service account key file is in the correct location")
+            logger.error(f"Service account key file not found: {self.config.service_account_path}")
+            logger.error("Please ensure the service account key file is in the correct location")
             exit(1)
         except Exception as e:
-            print(f"Error initializing Firebase Admin SDK: {e}")
+            logger.error(f"Error initializing Firebase Admin SDK: {e}")
             exit(1)
     
     def get_client(self) -> firestore.Client:
@@ -71,13 +76,13 @@ class FirebaseManager:
         if self.db is None:
             try:
                 self.db = firestore.client()
-                print("Firestore client created successfully")
+                logger.info("Firestore client created successfully")
                 
                 # Test the connection
                 self._test_connection()
                 
             except Exception as e:
-                print(f"Error connecting to Firestore: {e}")
+                logger.error(f"Error connecting to Firestore: {e}")
                 raise
         
         return self.db
@@ -88,19 +93,19 @@ class FirebaseManager:
             products_ref = self.db.collection('active-picks')
             docs = products_ref.stream()
             
-            print("Connected to Firestore successfully!")
-            print("Documents in 'active-picks' collection:")
+            logger.info("Connected to Firestore successfully!")
+            logger.info("Documents in 'active-picks' collection:")
             
             doc_count = 0
             for doc in docs:
-                print(f"{doc.id} => {doc.to_dict()}")
+                logger.info(f"{doc.id} => {doc.to_dict()}")
                 doc_count += 1
             
             if doc_count == 0:
-                print("No documents found in 'active-picks' collection")
+                logger.info("No documents found in 'active-picks' collection")
                 
         except Exception as e:
-            print(f"Error testing Firestore connection: {e}")
+            logger.error(f"Error testing Firestore connection: {e}")
     
     def clear_collection(self, collection_name: str, batch_size: int = 500) -> int:
         """
@@ -131,16 +136,16 @@ class FirebaseManager:
             # Commit batch when it reaches the limit
             if batch_count >= batch_size:
                 batch.commit()
-                print(f"Deleted batch of {batch_count} documents from {collection_name}")
+                logger.info(f"Deleted batch of {batch_count} documents from {collection_name}")
                 batch = self.db.batch()
                 batch_count = 0
         
         # Commit any remaining documents
         if batch_count > 0:
             batch.commit()
-            print(f"Deleted final batch of {batch_count} documents from {collection_name}")
+            logger.info(f"Deleted final batch of {batch_count} documents from {collection_name}")
         
-        print(f"Total deleted: {deleted_count} documents from {collection_name}")
+        logger.info(f"Total deleted: {deleted_count} documents from {collection_name}")
         return deleted_count
 
 
@@ -162,7 +167,7 @@ class StockDataProcessor:
             return [t.split(".")[0] for t in os.listdir(self.config.eps_dir) 
                    if t.split(".")[-1] == "csv"]
         except FileNotFoundError:
-            print(f"EPS directory not found: {self.config.eps_dir}")
+            logger.error(f"EPS directory not found: {self.config.eps_dir}")
             return []
     
     def load_stock_data(self, ticker: str, curr_date: datetime.datetime) -> Optional[Dict[str, pd.DataFrame]]:
@@ -199,7 +204,7 @@ class StockDataProcessor:
             return {'eps': eps, 'sales': sales, 'balance_sheet': balance_sheet}
             
         except Exception as e:
-            print(f"Error loading data for {ticker}: {e}")
+            log_error_with_context(logger, e, "loading stock data", ticker)
             return None
     
     def analyze_ticker(self, ticker: str, stock_data: Dict[str, pd.DataFrame]) -> Optional[Dict[str, Any]]:
@@ -227,7 +232,7 @@ class StockDataProcessor:
             return analysis_results
             
         except Exception as e:
-            print(f"Error analyzing {ticker}: {e}")
+            log_error_with_context(logger, e, "analyzing ticker", ticker)
             return None
     
     def process_all_tickers(self, curr_date: datetime.datetime) -> Dict[str, Any]:
@@ -240,23 +245,37 @@ class StockDataProcessor:
         Returns:
             Dictionary containing analysis results for qualifying stocks
         """
+        start_time = time.time()
         curr_data = {}
         tickers = self.get_tickers()
         
-        print(f"Processing {len(tickers)} tickers...")
+        logger.info(f"Processing {len(tickers)} tickers for date {curr_date.strftime('%Y-%m-%d')}")
+        
+        qualifying_count = 0
+        error_count = 0
         
         for ticker in tqdm.tqdm(tickers, desc="Analyzing stocks"):
-            stock_data = self.load_stock_data(ticker, curr_date)
-            
-            if stock_data is None:
-                continue
-            
-            analysis_results = self.analyze_ticker(ticker, stock_data)
-            
-            if analysis_results is not None:
-                curr_data[ticker] = analysis_results
+            try:
+                stock_data = self.load_stock_data(ticker, curr_date)
+                
+                if stock_data is None:
+                    continue
+                
+                analysis_results = self.analyze_ticker(ticker, stock_data)
+                
+                if analysis_results is not None:
+                    curr_data[ticker] = analysis_results
+                    qualifying_count += 1
+                    
+            except Exception as e:
+                log_error_with_context(logger, e, "ticker processing", ticker)
+                error_count += 1
         
-        print(f"Found {len(curr_data)} qualifying stocks")
+        end_time = time.time()
+        log_performance(logger, "ticker processing", start_time, end_time, 
+                       f"processed {len(tickers)} tickers, {qualifying_count} qualifying, {error_count} errors")
+        
+        logger.info(f"Found {len(curr_data)} qualifying stocks out of {len(tickers)} processed")
         return curr_data
 
 
@@ -307,43 +326,30 @@ class DataExporter:
                 supplementary_metrics = curr_data[ticker].get('supplementary_metrics', {})
                 
                 # Create comprehensive output record
+                # Start with base metrics that are always present
                 output_record = {
                     'ticker': ticker,
                     'buy_price': price,
                     'curr_price': today_price,
                     'sales_support': sales_support,
-                    'prev_q_sales_growth': round(curr_data[ticker]['sales_metrics']['4q_sales_growth'][-1], 2),
-                    'buy_date': curr_date,
-                    
-                    # ROE Metrics
-                    'current_roe': supplementary_metrics.get('roe_metrics', {}).get('current_roe'),
-                    'avg_roe_3y': supplementary_metrics.get('roe_metrics', {}).get('avg_roe_3y'),
-                    'roe_trend': supplementary_metrics.get('roe_metrics', {}).get('roe_trend'),
-                    
-                    # Cash Flow Metrics
-                    'current_cfps': supplementary_metrics.get('cash_flow_metrics', {}).get('current_cfps'),
-                    'avg_cfps_3y': supplementary_metrics.get('cash_flow_metrics', {}).get('avg_cfps_3y'),
-                    'cfps_growth': supplementary_metrics.get('cash_flow_metrics', {}).get('cfps_growth'),
-                    
-                    # Stability Metrics
-                    'earnings_consistency': supplementary_metrics.get('stability_metrics', {}).get('earnings_consistency'),
-                    'earnings_volatility': supplementary_metrics.get('stability_metrics', {}).get('earnings_volatility'),
-                    'positive_quarters_ratio': supplementary_metrics.get('stability_metrics', {}).get('positive_quarters_ratio'),
-                    'earnings_stability_score': supplementary_metrics.get('stability_metrics', {}).get('earnings_stability_score'),
-                    
-                    # Profitability Metrics
-                    'current_gross_margin': supplementary_metrics.get('profitability_metrics', {}).get('current_gross_margin'),
-                    'avg_gross_margin_3y': supplementary_metrics.get('profitability_metrics', {}).get('avg_gross_margin_3y'),
-                    'current_operating_margin': supplementary_metrics.get('profitability_metrics', {}).get('current_operating_margin'),
-                    'avg_operating_margin_3y': supplementary_metrics.get('profitability_metrics', {}).get('avg_operating_margin_3y')
+                    'buy_date': curr_date
                 }
+
+                # Add sales metrics if available
+                if 'sales_metrics' in curr_data[ticker] and '4q_sales_growth' in curr_data[ticker]['sales_metrics']:
+                    output_record['prev_q_sales_growth'] = round(curr_data[ticker]['sales_metrics']['4q_sales_growth'][-1], 2)
+
+                # Dynamically add all supplementary metrics
+                for category, metrics in supplementary_metrics.items():
+                    for metric_name, value in metrics.items():
+                        output_record[f"{metric_name}"] = value
                 output.append(output_record)
                 
                 # Copy analysis files
                 self._copy_analysis_files(ticker, out_subdir)
                 
             except Exception as e:
-                print(f"Error processing {ticker}: {e}")
+                log_error_with_context(logger, e, "exporting ticker data", ticker)
         
         # Save output files
         self._save_output_files(output, out_dir)
@@ -360,7 +366,7 @@ class DataExporter:
             )
             return price_data['Close'].iloc[0]
         except Exception as e:
-            print(f"Error getting historical price: {e}")
+            logger.warning(f"Error getting historical price: {e}")
             return 0.0
     
     def _get_current_price(self, ticker_data: yf.Ticker) -> float:
@@ -373,7 +379,7 @@ class DataExporter:
             )
             return price_data['Close'].iloc[-1]
         except Exception as e:
-            print(f"Error getting current price: {e}")
+            logger.warning(f"Error getting current price: {e}")
             return 0.0
     
     def _calculate_sales_support(self, ticker_data: Dict[str, Any]) -> bool:
@@ -397,7 +403,7 @@ class DataExporter:
             shutil.copy(f"{self.config.sales_dir}/{ticker}.csv", f"{out_subdir}/{ticker}_sales.csv")
             shutil.copy(f"{self.config.analysis_dir}/{ticker}_analysis.csv", f"{out_subdir}/{ticker}_analysis.csv")
         except Exception as e:
-            print(f"Error copying files for {ticker}: {e}")
+            log_error_with_context(logger, e, "copying analysis files", ticker)
     
     def _save_output_files(self, output: List[Dict[str, Any]], out_dir: str) -> None:
         """Save output data to files."""
@@ -475,37 +481,86 @@ class StockAnalysisSystem:
         Returns:
             Analysis results
         """
-        print(f"Running analysis for {curr_date.strftime('%Y-%m-%d')}")
+        logger.info(f"Running analysis for {curr_date.strftime('%Y-%m-%d')}")
         return self.data_processor.process_all_tickers(curr_date)
     
     def run_historical_analysis(self) -> None:
         """Run analysis for the entire historical period."""
+        start_time = time.time()
         curr_date = self.config.start_date
+        total_dates_processed = 0
+        total_qualifying_stocks = 0
+        
+        logger.info(f"Starting historical analysis from {curr_date.strftime('%Y-%m-%d')} to present")
         
         while curr_date < datetime.datetime.now():
-            print(f"\n{'='*50}")
+            # Display current date in console
+            print(f"\n{'='*60}")
             print(f"Processing date: {curr_date.strftime('%Y-%m-%d')}")
-            print(f"{'='*50}")
+            print(f"{'='*60}")
             
-            # Run analysis
-            curr_data = self.run_analysis(curr_date)
+            # Log to file (no console output)
+            logger.info(f"{'='*60}")
+            logger.info(f"Processing date: {curr_date.strftime('%Y-%m-%d')}")
+            logger.info(f"{'='*60}")
             
-            # Update Firebase
-            if curr_data:
-                self.update_firebase(curr_data, curr_date)
+            try:
+                # Run analysis
+                curr_data = self.run_analysis(curr_date)
+                
+                # Update Firebase
+                if curr_data:
+                    new_tickers = self.update_firebase(curr_data, curr_date)
+                    total_qualifying_stocks += len(curr_data)
+                    logger.info(f"Found {len(curr_data)} qualifying stocks for {curr_date.strftime('%Y-%m-%d')}")
+                    if new_tickers:
+                        logger.info(f"Added {len(new_tickers)} new tickers to Firebase")
+                else:
+                    logger.info(f"No qualifying stocks found for {curr_date.strftime('%Y-%m-%d')}")
+                
+                total_dates_processed += 1
+                
+            except Exception as e:
+                log_error_with_context(logger, e, "historical analysis", f"date {curr_date.strftime('%Y-%m-%d')}")
             
             # Move to next month
             curr_date += datetime.timedelta(days=30)
+        
+        end_time = time.time()
+        log_performance(logger, "historical analysis", start_time, end_time, 
+                       f"processed {total_dates_processed} dates, found {total_qualifying_stocks} total qualifying stocks")
+        
+        # Display summary in console
+        print(f"\n{'='*60}")
+        print(f"Historical analysis completed!")
+        print(f"Total dates processed: {total_dates_processed}")
+        print(f"Total qualifying stocks found: {total_qualifying_stocks}")
+        print(f"Total execution time: {end_time - start_time:.2f} seconds")
+        print(f"{'='*60}")
+        
+        logger.info("Historical analysis completed")
 
 
 def main():
     """Main entry point for the stock analysis system."""
-    # Initialize configuration
-    config = Config()
-    
-    # Create and run the analysis system
-    system = StockAnalysisSystem(config)
-    system.run_historical_analysis()
+    try:
+        logger.info("Starting stock analysis system")
+        
+        # Initialize configuration
+        config = Config()
+        logger.info(f"Configuration loaded - Start date: {config.start_date.strftime('%Y-%m-%d')}")
+        
+        # Create and run the analysis system
+        system = StockAnalysisSystem(config)
+        logger.info("Stock analysis system initialized successfully")
+        
+        system.run_historical_analysis()
+        
+        logger.info("Stock analysis system completed successfully")
+        
+    except Exception as e:
+        log_error_with_context(logger, e, "main function", "system startup")
+        raise
 
 
 if __name__ == "__main__":
