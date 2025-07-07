@@ -33,7 +33,7 @@ class DataFetcher():
         for ticker in tqdm.tqdm(exchange):
             self.get_alphavantage_data(ticker, "EARNINGS", exchange_name)
 
-    def get_all_exchange_sales_data(self, exchange, exchange_name="UNK"):
+    def get_all_exchange_data(self, exchange, function, exchange_name="UNK"):
         """
         Get all the sales data for all the tickers in the exchange
         Save the data to a csv file in the alphavantage_output/INCOME_STATEMENT/{exchange} directory
@@ -42,13 +42,14 @@ class DataFetcher():
 
         Parameters:
             exchange: list of tickers
+            function: function to call for alphavantage api (EARNINGS, INCOME_STATEMENT, BALANCE_SHEET)
             exchange_name: name of the exchange
 
         Returns:
             None
         """
         for ticker in tqdm.tqdm(exchange):
-            self.get_alphavantage_data(ticker, "INCOME_STATEMENT", exchange_name)
+            self.get_alphavantage_data(ticker, function, exchange_name)
 
 
     def write_to_txt_file(self, file_name, ticker, error_message=None):
@@ -81,7 +82,7 @@ class DataFetcher():
                         eps = pd.DataFrame(data['quarterlyEarnings'])
                         eps.to_csv(f"{self.out_dir}/{ticker}.csv")
                         return eps
-                    elif function=="INCOME_STATEMENT":
+                    elif function=="INCOME_STATEMENT" or function=="BALANCE_SHEET":
                         result = pd.DataFrame(data['quarterlyReports'])
                         result.to_csv(f"{self.out_dir}/{ticker}.csv")
                         return result
@@ -103,4 +104,4 @@ if __name__=="__main__":
     nasdaq = nasdaq.loc[(nasdaq['ETF']=="N") & (nasdaq['Symbol'].str.len()<=4), 'Symbol']
     # # nasdaq = nasdaq.iloc[np.where(nasdaq=="SKK")[0][0]:]
     datafetch = DataFetcher()
-    datafetch.get_all_exchange_sales_data(nasdaq, exchange_name="nasdaq")
+    datafetch.get_all_exchange_data(nasdaq, function="BALANCE_SHEET", exchange_name="nasdaq")
