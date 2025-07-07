@@ -23,6 +23,7 @@ class Config:
     project_id: str = "stonks-420620"
     eps_dir: str = "alphavantage_output/EARNINGS/nasdaq"
     sales_dir: str = "alphavantage_output/INCOME_STATEMENT/nasdaq"
+    balance_sheet_dir: str = "alphavantage_output/BALANCE_SHEET/nasdaq"
     analysis_dir: str = "other_data/analysis"
     output_dir: str = "analysis_output"
 
@@ -178,45 +179,52 @@ class StockDataProcessor:
         try:
             eps_path = f"{self.config.eps_dir}/{ticker}.csv"
             sales_path = f"{self.config.sales_dir}/{ticker}.csv"
+            balance_sheet_path = f"{self.config.balance_sheet_dir}/{ticker}.csv"
             
             eps = pd.read_csv(eps_path)
             sales = pd.read_csv(sales_path)
-            
-            if eps.empty or sales.empty:
+            balance_sheet = pd.read_csv(balance_sheet_path)
+
+            if eps.empty or sales.empty or balance_sheet.empty:
                 return None
             
             # Filter data to current date
             eps = eps.loc[pd.to_datetime(eps.reportedDate) <= curr_date]
             sales = sales.loc[pd.to_datetime(sales.fiscalDateEnding) <= curr_date]
+            balance_sheet = balance_sheet.loc[pd.to_datetime(balance_sheet.fiscalDateEnding) <= curr_date]
             
-            if eps.empty or sales.empty:
+            if eps.empty or sales.empty or balance_sheet.empty:
                 return None
             
-            return {'eps': eps, 'sales': sales}
+            return {'eps': eps, 'sales': sales, 'balance_sheet': balance_sheet}
             
         except Exception as e:
             print(f"Error loading data for {ticker}: {e}")
             return None
     
-    def analyze_ticker(self, ticker: str, stock_data: Dict[str, pd.DataFrame]) -> Optional[StockAnalyzer]:
+    def analyze_ticker(self, ticker: str, stock_data: Dict[str, pd.DataFrame]) -> Optional[Dict[str, Any]]:
         """
-        Analyze a single ticker.
+        Analyze a single ticker with supplementary metrics.
         
         Args:
             ticker: Stock ticker symbol
             stock_data: Dictionary containing EPS and sales DataFrames
             
         Returns:
-            StockAnalyzer instance if analysis successful, None otherwise
+            Dictionary containing analysis results if successful, None otherwise
         """
         try:
-            analyzer = StockAnalyzer(ticker, stock_data['eps'], stock_data['sales'])
+            # Run main analysis
+            analyzer = StockAnalyzer(ticker, stock_data['eps'], stock_data['sales'], stock_data['balance_sheet'])
             
             # Check if stock meets criteria
-            if analyzer.meets_criteria(min_conditions=4):
-                return analyzer
+            if not analyzer.meets_criteria(min_conditions=4):
+                return None
             
-            return None
+            # Get comprehensive results including supplementary metrics
+            analysis_results = analyzer.get_comprehensive_results()
+            
+            return analysis_results
             
         except Exception as e:
             print(f"Error analyzing {ticker}: {e}")
@@ -243,11 +251,10 @@ class StockDataProcessor:
             if stock_data is None:
                 continue
             
-            analyzer = self.analyze_ticker(ticker, stock_data)
+            analysis_results = self.analyze_ticker(ticker, stock_data)
             
-            if analyzer is not None:
-                curr_data[ticker] = analyzer.conditions_df.to_dict()
-                curr_data[ticker]['sales_data'] = analyzer.sales_metrics
+            if analysis_results is not None:
+                curr_data[ticker] = analysis_results
         
         print(f"Found {len(curr_data)} qualifying stocks")
         return curr_data
@@ -268,7 +275,7 @@ class DataExporter:
     def export_new_tickers_data(self, new_tickers: List[str], curr_date: datetime.datetime, 
                                curr_data: Dict[str, Any]) -> List[Dict[str, Any]]:
         """
-        Export data for new tickers including price information.
+        Export data for new tickers including price information and supplementary metrics.
         
         Args:
             new_tickers: List of new ticker symbols
@@ -296,14 +303,39 @@ class DataExporter:
                 # Calculate sales support
                 sales_support = self._calculate_sales_support(curr_data[ticker])
                 
-                # Create output record
+                # Get supplementary metrics
+                supplementary_metrics = curr_data[ticker].get('supplementary_metrics', {})
+                
+                # Create comprehensive output record
                 output_record = {
                     'ticker': ticker,
                     'buy_price': price,
                     'curr_price': today_price,
                     'sales_support': sales_support,
-                    'prev_q_sales_growth': round(curr_data[ticker]['sales_data']['4q_sales_growth'][-1], 2),
-                    'buy_date': curr_date
+                    'prev_q_sales_growth': round(curr_data[ticker]['sales_metrics']['4q_sales_growth'][-1], 2),
+                    'buy_date': curr_date,
+                    
+                    # ROE Metrics
+                    'current_roe': supplementary_metrics.get('roe_metrics', {}).get('current_roe'),
+                    'avg_roe_3y': supplementary_metrics.get('roe_metrics', {}).get('avg_roe_3y'),
+                    'roe_trend': supplementary_metrics.get('roe_metrics', {}).get('roe_trend'),
+                    
+                    # Cash Flow Metrics
+                    'current_cfps': supplementary_metrics.get('cash_flow_metrics', {}).get('current_cfps'),
+                    'avg_cfps_3y': supplementary_metrics.get('cash_flow_metrics', {}).get('avg_cfps_3y'),
+                    'cfps_growth': supplementary_metrics.get('cash_flow_metrics', {}).get('cfps_growth'),
+                    
+                    # Stability Metrics
+                    'earnings_consistency': supplementary_metrics.get('stability_metrics', {}).get('earnings_consistency'),
+                    'earnings_volatility': supplementary_metrics.get('stability_metrics', {}).get('earnings_volatility'),
+                    'positive_quarters_ratio': supplementary_metrics.get('stability_metrics', {}).get('positive_quarters_ratio'),
+                    'earnings_stability_score': supplementary_metrics.get('stability_metrics', {}).get('earnings_stability_score'),
+                    
+                    # Profitability Metrics
+                    'current_gross_margin': supplementary_metrics.get('profitability_metrics', {}).get('current_gross_margin'),
+                    'avg_gross_margin_3y': supplementary_metrics.get('profitability_metrics', {}).get('avg_gross_margin_3y'),
+                    'current_operating_margin': supplementary_metrics.get('profitability_metrics', {}).get('current_operating_margin'),
+                    'avg_operating_margin_3y': supplementary_metrics.get('profitability_metrics', {}).get('avg_operating_margin_3y')
                 }
                 output.append(output_record)
                 
@@ -347,8 +379,12 @@ class DataExporter:
     def _calculate_sales_support(self, ticker_data: Dict[str, Any]) -> bool:
         """Calculate if sales support criteria are met."""
         try:
-            sales_growth = ticker_data['sales_data']['4q_sales_growth'][-1]
-            recent_growth = pd.Series(ticker_data['sales_data']['4q_sales_growth']).diff().iloc[-3:]
+            sales_metrics = ticker_data.get('sales_metrics', {})
+            if not sales_metrics or '4q_sales_growth' not in sales_metrics:
+                return False
+                
+            sales_growth = sales_metrics['4q_sales_growth'][-1]
+            recent_growth = pd.Series(sales_metrics['4q_sales_growth']).diff().iloc[-3:]
             
             return (sales_growth >= 0.25) or (recent_growth > 0).all()
         except Exception:
@@ -410,9 +446,15 @@ class StockAnalysisSystem:
         # Clear and update Firebase
         self.firebase_manager.clear_collection('active-picks')
         
-        # Add new data to Firebase
+        # Add new data to Firebase (flatten the structure for Firebase)
         for ticker in curr_data.keys():
-            self.db.collection('active-picks').document(ticker).set(curr_data[ticker])
+            # Create a flattened structure for Firebase
+            firebase_data = {
+                'conditions_df': curr_data[ticker]['conditions_df'],
+                'sales_metrics': curr_data[ticker]['sales_metrics'],
+                'supplementary_metrics': curr_data[ticker]['supplementary_metrics']
+            }
+            self.db.collection('active-picks').document(ticker).set(firebase_data)
         
         # Record new tickers
         for ticker in new_tickers:
