@@ -163,11 +163,11 @@ class StockAnalyzer:
     def _analyze_conditions(self) -> None:
         """Analyze the data and set condition flags."""
         # Single quarter super high EPS growth (>300%)
-        self.conditions_df['single_q_superhigh_eps'] = (
-            self.eps_data['pct_change'].iloc[-1] > 3
-        )
+        # self.conditions_df['single_q_superhigh_eps'] = (
+        #     self.eps_data['pct_change'].iloc[-1] > 3
+        # )
         
-        # Past 2 quarters EPS growth (>40% each)
+        # Past 2 quarters EPS growth (>25% each)
         self.conditions_df['2q_eps_growth'] = self._check_2q_eps_growth()
         
         # Accelerated growth in past 10 quarters
@@ -176,16 +176,16 @@ class StockAnalyzer:
         # Recent EPS vs typical EPS
         self.conditions_df['2q_eps_vs_typical'] = self._check_eps_vs_typical()
         
-        # Annual EPS growth
+        # Annual EPS growth >25% for the past 3 years or the 3 previous years before this one
         self.conditions_df['annual_eps_growth'] = self._check_annual_eps_growth()
         
         # Sales metrics
         self._calculate_sales_metrics()
     
     def _check_2q_eps_growth(self) -> bool:
-        """Check if past 2 quarters have >40% EPS growth."""
+        """Check if past 2 quarters have >25% EPS growth."""
         past_2_qs = self.eps_data['pct_change'].iloc[-2:]
-        return (past_2_qs > 0.4).all()
+        return (past_2_qs > 0.25).all()
     
     def _check_accelerated_growth(self) -> bool:
         """Check for accelerated growth in past 10 quarters."""
@@ -200,14 +200,22 @@ class StockAnalyzer:
         return accelerating_count > 0
     
     def _check_eps_vs_typical(self) -> bool:
-        """Check if recent EPS growth is significantly above typical growth."""
+        """Check if recent EPS growth is above typical growth."""
         self.eps_data['median_eps_growth'] = self.eps_data['pct_change'].expanding().median()
-        return (self.eps_data['median_eps_growth'].iloc[-2:] > 0.6).all()
+        # Check if recent EPS growth is above typical growth
+        # 1. Calculate the difference between recent EPS growth and typical growth
+        # 2. Check if the difference is greater than 15% per quarter
+        threshold = 0.15
+        return (self.eps_data['pct_change'].iloc[-2:] - self.eps_data['median_eps_growth'].iloc[-2:] > threshold).all()
     
     def _check_annual_eps_growth(self) -> bool:
         """Check if annual EPS growth meets criteria."""
         annual_eps_growth = self._calculate_percentage_change(self.annual_eps['reportedEPS'])
-        return annual_eps_growth.iloc[-3:].sum() >= 0.6
+        # Either of the following conditions must be met:
+        # 1. Past 3 years have >25% growth per year
+        # 2. The 3 previous years before this one have had >25% growth per year
+        threshold = 0.25
+        return (annual_eps_growth.iloc[-3:] >= threshold).all() | (annual_eps_growth.iloc[-4:-1] >= threshold).all()
     
     def _calculate_sales_metrics(self) -> None:
         """Calculate and store sales-related metrics."""
@@ -227,27 +235,52 @@ class StockAnalyzer:
         supplementary_metrics = {}
         
         try:
-            # Calculate ROE proxy
+            # Record all available quarterly EPS growth (up to 3 quarters)
+            quarterly_eps_series = self.eps_data['pct_change'].iloc[-3:]
+            quarterly_eps_list = quarterly_eps_series.tolist()
+            
+            supplementary_metrics['quarterly_eps_growth'] = {
+                '-2q_eps_yoy': round(quarterly_eps_list[-3], 2) if len(quarterly_eps_list) >= 3 else None,
+                '-1q_eps_yoy': round(quarterly_eps_list[-2], 2) if len(quarterly_eps_list) >= 2 else None,
+                '0q_eps_yoy': round(quarterly_eps_list[-1], 2) if len(quarterly_eps_list) >= 1 else None,
+            }
+
+            # Record all available annual EPS data (up to 5 years)
+            annual_eps_series = self.annual_eps['reportedEPS']#.iloc[-6:]
+            annual_eps_list = annual_eps_series.tolist()
+            
+            supplementary_metrics['annual_eps_metrics'] = {
+                '-5y_eps': round(annual_eps_list[-6], 2) if len(annual_eps_list) >= 6 else None,
+                '-4y_eps': round(annual_eps_list[-5], 2) if len(annual_eps_list) >= 5 else None,
+                '-3y_eps': round(annual_eps_list[-4], 2) if len(annual_eps_list) >= 4 else None,
+                '-2y_eps': round(annual_eps_list[-3], 2) if len(annual_eps_list) >= 3 else None,
+                '-1y_eps': round(annual_eps_list[-2], 2) if len(annual_eps_list) >= 2 else None,
+                '0y_eps': round(annual_eps_list[-1], 2) if len(annual_eps_list) >= 1 else None,
+            }
+            
+            # Calculate ROE
             supplementary_metrics['roe_metrics'] = self._calculate_roe()
             
             # Calculate cash flow per share
             supplementary_metrics['cash_flow_metrics'] = self._calculate_cash_flow_per_share()
             
             # Calculate stability metrics
-            supplementary_metrics['stability_metrics'] = self._calculate_stability_metrics()
+            # supplementary_metrics['stability_metrics'] = self._calculate_stability_metrics()
             
             # Calculate additional profitability metrics
-            supplementary_metrics['profitability_metrics'] = self._calculate_profitability_metrics()
+            # supplementary_metrics['profitability_metrics'] = self._calculate_profitability_metrics()
 
             # TODO: Compare profit margins against those of other companies in this stock's industry group
             
         except Exception as e:
             logger.error(f"Error calculating supplementary metrics for {self.ticker}: {e}")
             supplementary_metrics = {
+                'quarterly_eps_growth': None,
+                'annual_eps_metrics': None,
                 'roe_metrics': None,
                 'cash_flow_metrics': None,
-                'stability_metrics': None,
-                'profitability_metrics': None
+                # 'stability_metrics': None,
+                # 'profitability_metrics': None
             }
         
         return supplementary_metrics
@@ -311,14 +344,14 @@ class StockAnalyzer:
             
             return {
                 '0q_cfps_vs_eps': round(cfps_vs_eps['cfps_vs_eps'].iloc[-1], 2) if cfps_vs_eps['cfps_vs_eps'].iloc[-1] is not None else None,
-                '-1q_cfps_vs_eps': round(cfps_vs_eps['cfps_vs_eps'].iloc[-2], 2) if cfps_vs_eps['cfps_vs_eps'].iloc[-2] is not None else None,
-                '-2q_cfps_vs_eps': round(cfps_vs_eps['cfps_vs_eps'].iloc[-3], 2) if cfps_vs_eps['cfps_vs_eps'].iloc[-3] is not None else None, 
+                # '-1q_cfps_vs_eps': round(cfps_vs_eps['cfps_vs_eps'].iloc[-2], 2) if cfps_vs_eps['cfps_vs_eps'].iloc[-2] is not None else None,
+                # '-2q_cfps_vs_eps': round(cfps_vs_eps['cfps_vs_eps'].iloc[-3], 2) if cfps_vs_eps['cfps_vs_eps'].iloc[-3] is not None else None, 
                 '0q_eps': round(eps_info['reportedEPS'].iloc[-1], 2) if eps_info['reportedEPS'].iloc[-1] is not None else None,
-                '-1q_eps': round(eps_info['reportedEPS'].iloc[-2], 2) if eps_info['reportedEPS'].iloc[-2] is not None else None,
-                '-2q_eps': round(eps_info['reportedEPS'].iloc[-3], 2) if eps_info['reportedEPS'].iloc[-3] is not None else None,
+                # '-1q_eps': round(eps_info['reportedEPS'].iloc[-2], 2) if eps_info['reportedEPS'].iloc[-2] is not None else None,
+                # '-2q_eps': round(eps_info['reportedEPS'].iloc[-3], 2) if eps_info['reportedEPS'].iloc[-3] is not None else None,
                 '0q_cfps': round(cash_flow_info['cfps'].iloc[-1], 2) if cash_flow_info['cfps'].iloc[-1] is not None else None,
-                '-1q_cfps': round(cash_flow_info['cfps'].iloc[-2], 2) if cash_flow_info['cfps'].iloc[-2] is not None else None,
-                '-2q_cfps': round(cash_flow_info['cfps'].iloc[-3], 2) if cash_flow_info['cfps'].iloc[-3] is not None else None,
+                # '-1q_cfps': round(cash_flow_info['cfps'].iloc[-2], 2) if cash_flow_info['cfps'].iloc[-2] is not None else None,
+                # '-2q_cfps': round(cash_flow_info['cfps'].iloc[-3], 2) if cash_flow_info['cfps'].iloc[-3] is not None else None,
             }
             
         except Exception as e:
@@ -467,6 +500,10 @@ class StockAnalyzer:
     def meets_criteria(self, min_conditions: int = 4) -> bool:
         """
         Check if the stock meets the minimum criteria.
+
+        Mandatory conditions:
+        2q_eps_growth: Past 2 quarters have >25% EPS growth YoY.
+        annual_eps_growth: Annual EPS growth is >25% for the past 3 years.
         
         Args:
             min_conditions: Minimum number of conditions that must be met
@@ -475,7 +512,8 @@ class StockAnalyzer:
             True if stock meets criteria, False otherwise
         """
         return (self.conditions_df.sum() >= min_conditions and 
-                self.conditions_df.get('2q_eps_growth', False))
+                self.conditions_df.get('2q_eps_growth', default=False) and
+                self.conditions_df.get('annual_eps_growth', default=False))
 
 
 def analyze_stock(ticker: str, eps_data: pd.DataFrame, sales_data: pd.DataFrame) -> StockAnalyzer:

@@ -94,15 +94,15 @@ class FirebaseManager:
             docs = products_ref.stream()
             
             logger.info("Connected to Firestore successfully!")
-            logger.info("Documents in 'active-picks' collection:")
             
             doc_count = 0
             for doc in docs:
-                logger.info(f"{doc.id} => {doc.to_dict()}")
                 doc_count += 1
             
             if doc_count == 0:
                 logger.info("No documents found in 'active-picks' collection")
+            else:
+                logger.info(f"Found {doc_count} documents in 'active-picks' collection")
                 
         except Exception as e:
             logger.error(f"Error testing Firestore connection: {e}")
@@ -223,7 +223,7 @@ class StockDataProcessor:
             analyzer = StockAnalyzer(ticker, stock_data['eps'], stock_data['sales'], stock_data['balance_sheet'])
             
             # Check if stock meets criteria
-            if not analyzer.meets_criteria(min_conditions=4):
+            if not analyzer.meets_criteria(min_conditions=3):
                 return None
             
             # Get comprehensive results including supplementary metrics
