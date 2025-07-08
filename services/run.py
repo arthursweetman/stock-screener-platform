@@ -291,69 +291,62 @@ class DataExporter:
         """
         self.config = config
     
-    def export_new_tickers_data(self, new_tickers: List[str], curr_date: datetime.datetime, 
-                               curr_data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def export_tickers_data(self, tickers: List[str], curr_date: datetime.datetime, 
+                           data: Dict[str, Any], action: str = "buy") -> List[Dict[str, Any]]:
         """
-        Export data for new tickers including price information and supplementary metrics.
+        Export data for tickers with action column (buy or sell).
         
         Args:
-            new_tickers: List of new ticker symbols
+            tickers: List of ticker symbols
             curr_date: Current analysis date
-            curr_data: Current analysis data
-            
+            data: Data dictionary (current or old)
+            action: 'buy' or 'sell'
         Returns:
             List of dictionaries containing ticker data
         """
         output = []
-        out_dir = f"{self.config.output_dir}/new_tickers_{curr_date.strftime('%Y-%m-%d')}"
+        out_dir = f"{self.config.output_dir}/{action}_tickers_{curr_date.strftime('%Y-%m-%d')}"
         out_subdir = f"{out_dir}/data"
-        
         os.makedirs(out_dir, exist_ok=True)
         os.makedirs(out_subdir, exist_ok=True)
-        
-        for ticker in new_tickers:
+        for ticker in tickers:
             try:
+                # Get price info from yfinance
+                price = None
+                today_price = None
+                import yfinance as yf
                 ticker_data = yf.Ticker(ticker)
-                
-                # Get historical price data
+                # For both buy and sell actions, get historical price at action date
                 price = self._get_historical_price(ticker_data, curr_date)
+                # For both actions, get current price
                 today_price = self._get_current_price(ticker_data)
-                
-                # Calculate sales support
-                sales_support = self._calculate_sales_support(curr_data[ticker])
-                
+                # Get sales support
+                sales_support = self._calculate_sales_support(data[ticker]) if ticker in data else None
                 # Get supplementary metrics
-                supplementary_metrics = curr_data[ticker].get('supplementary_metrics', {})
-                
-                # Create comprehensive output record
-                # Start with base metrics that are always present
+                supplementary_metrics = data[ticker].get('supplementary_metrics', {}) if ticker in data else {}
+                # Create output record
                 output_record = {
                     'ticker': ticker,
-                    'buy_price': price,
-                    'curr_price': today_price,
+                    'action': action,
+                    'price': round(price, 2) if price is not None else None,
+                    'today_price': round(today_price, 2) if today_price is not None else None,
                     'sales_support': sales_support,
-                    'buy_date': curr_date
+                    'date': curr_date,
                 }
-
                 # Add sales metrics if available
-                if 'sales_metrics' in curr_data[ticker] and '4q_sales_growth' in curr_data[ticker]['sales_metrics']:
-                    output_record['prev_q_sales_growth'] = round(curr_data[ticker]['sales_metrics']['4q_sales_growth'][-1], 2)
-
+                if 'sales_metrics' in data.get(ticker, {}) and '4q_sales_growth' in data[ticker]['sales_metrics']:
+                    output_record['prev_q_sales_growth'] = round(data[ticker]['sales_metrics']['4q_sales_growth'][-1], 2)
                 # Dynamically add all supplementary metrics
                 for category, metrics in supplementary_metrics.items():
                     for metric_name, value in metrics.items():
                         output_record[f"{metric_name}"] = value
                 output.append(output_record)
-                
                 # Copy analysis files
                 self._copy_analysis_files(ticker, out_subdir)
-                
             except Exception as e:
-                log_error_with_context(logger, e, "exporting ticker data", ticker)
-        
+                log_error_with_context(logger, e, f"exporting ticker data ({action})", ticker)
         # Save output files
         self._save_output_files(output, out_dir)
-        
         return output
     
     def _get_historical_price(self, ticker_data: yf.Ticker, curr_date: datetime.datetime) -> float:
@@ -429,32 +422,34 @@ class StockAnalysisSystem:
     
     def update_firebase(self, curr_data: Dict[str, Any], curr_date: datetime.datetime) -> List[Dict[str, Any]]:
         """
-        Update Firebase with current analysis results.
+        Update Firebase with current analysis results, recording both buy and sell actions.
         
         Args:
             curr_data: Current analysis data
             curr_date: Current analysis date
             
         Returns:
-            List of new ticker data
+            List of new ticker data (buy actions)
         """
         # Get existing data from Firebase
         active_picks = self.db.collection('active-picks')
         docs = active_picks.stream()
         old_data = {doc.id: doc.to_dict() for doc in docs}
         
-        # Find new tickers
+        # Find new tickers (buy) and removed tickers (sell)
         new_tickers = list(set(curr_data.keys()) - set(old_data.keys()))
+        removed_tickers = list(set(old_data.keys()) - set(curr_data.keys()))
         
-        # Export data for new tickers
-        output = self.data_exporter.export_new_tickers_data(new_tickers, curr_date, curr_data)
+        # Export data for new tickers (buy)
+        buy_output = self.data_exporter.export_tickers_data(new_tickers, curr_date, curr_data, action="buy")
+        # Export data for removed tickers (sell)
+        sell_output = self.data_exporter.export_tickers_data(removed_tickers, curr_date, old_data, action="sell")
         
         # Clear and update Firebase
         self.firebase_manager.clear_collection('active-picks')
         
         # Add new data to Firebase (flatten the structure for Firebase)
         for ticker in curr_data.keys():
-            # Create a flattened structure for Firebase
             firebase_data = {
                 'conditions_df': curr_data[ticker]['conditions_df'],
                 'sales_metrics': curr_data[ticker]['sales_metrics'],
@@ -462,14 +457,22 @@ class StockAnalysisSystem:
             }
             self.db.collection('active-picks').document(ticker).set(firebase_data)
         
-        # Record new tickers
+        # Record new tickers (buy)
         for ticker in new_tickers:
             self.db.collection('new-tickers').add({
                 'ticker': ticker, 
-                'date_added': curr_date
+                'date_added': curr_date,
+                'action': 'buy'
+            })
+        # Record removed tickers (sell)
+        for ticker in removed_tickers:
+            self.db.collection('sell-tickers').add({
+                'ticker': ticker,
+                'date_removed': curr_date,
+                'action': 'sell'
             })
         
-        return output
+        return buy_output + sell_output
     
     def run_analysis(self, curr_date: datetime.datetime) -> Dict[str, Any]:
         """
