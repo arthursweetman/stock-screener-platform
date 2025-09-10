@@ -223,7 +223,7 @@ class StockDataProcessor:
             analyzer = StockAnalyzer(ticker, stock_data['eps'], stock_data['sales'], stock_data['balance_sheet'])
             
             # Check if stock meets criteria
-            if not analyzer.meets_criteria(min_conditions=3):
+            if not analyzer.meets_criteria(min_conditions=4):
                 return None
             
             # Get comprehensive results including supplementary metrics
@@ -353,7 +353,6 @@ class DataExporter:
         """Get historical price for a specific date."""
         try:
             price_data = ticker_data.history(
-                period='1d',
                 start=curr_date,
                 end=curr_date + datetime.timedelta(days=7)
             )
@@ -366,7 +365,6 @@ class DataExporter:
         """Get current price."""
         try:
             price_data = ticker_data.history(
-                period='1d',
                 start=datetime.datetime.today() - datetime.timedelta(days=7),
                 end=datetime.datetime.today()
             )

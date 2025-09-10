@@ -163,11 +163,11 @@ class StockAnalyzer:
     def _analyze_conditions(self) -> None:
         """Analyze the data and set condition flags."""
         # Single quarter super high EPS growth (>300%)
-        # self.conditions_df['single_q_superhigh_eps'] = (
-        #     self.eps_data['pct_change'].iloc[-1] > 3
-        # )
+        self.conditions_df['single_q_superhigh_eps'] = (
+            self.eps_data['pct_change'].iloc[-1] > 3
+        )
         
-        # Past 2 quarters EPS growth (>25% each)
+        # Past 2 quarters EPS growth (>40% each)
         self.conditions_df['2q_eps_growth'] = self._check_2q_eps_growth()
         
         # Accelerated growth in past 10 quarters
@@ -183,9 +183,9 @@ class StockAnalyzer:
         self._calculate_sales_metrics()
     
     def _check_2q_eps_growth(self) -> bool:
-        """Check if past 2 quarters have >25% EPS growth."""
+        """Check if past 2 quarters have >40% EPS growth."""
         past_2_qs = self.eps_data['pct_change'].iloc[-2:]
-        return (past_2_qs > 0.25).all()
+        return (past_2_qs > 0.4).all()
     
     def _check_accelerated_growth(self) -> bool:
         """Check for accelerated growth in past 10 quarters."""
@@ -202,20 +202,22 @@ class StockAnalyzer:
     def _check_eps_vs_typical(self) -> bool:
         """Check if recent EPS growth is above typical growth."""
         self.eps_data['median_eps_growth'] = self.eps_data['pct_change'].expanding().median()
-        # Check if recent EPS growth is above typical growth
-        # 1. Calculate the difference between recent EPS growth and typical growth
-        # 2. Check if the difference is greater than 15% per quarter
-        threshold = 0.15
-        return (self.eps_data['pct_change'].iloc[-2:] - self.eps_data['median_eps_growth'].iloc[-2:] > threshold).all()
+        return (self.eps_data['median_eps_growth'].iloc[-2:] > 0.6).all()
+        # # Check if recent EPS growth is above typical growth
+        # # 1. Calculate the difference between recent EPS growth and typical growth
+        # # 2. Check if the difference is greater than 15% per quarter
+        # threshold = 0.15
+        # return (self.eps_data['pct_change'].iloc[-2:] - self.eps_data['median_eps_growth'].iloc[-2:] > threshold).all()
     
     def _check_annual_eps_growth(self) -> bool:
         """Check if annual EPS growth meets criteria."""
         annual_eps_growth = self._calculate_percentage_change(self.annual_eps['reportedEPS'])
-        # Either of the following conditions must be met:
-        # 1. Past 3 years have >25% growth per year
-        # 2. The 3 previous years before this one have had >25% growth per year
-        threshold = 0.25
-        return (annual_eps_growth.iloc[-3:] >= threshold).all() | (annual_eps_growth.iloc[-4:-1] >= threshold).all()
+        return annual_eps_growth.iloc[-3:].sum() >= 0.6
+        # # Either of the following conditions must be met:
+        # # 1. Past 3 years have >25% growth per year
+        # # 2. The 3 previous years before this one have had >25% growth per year
+        # threshold = 0.25
+        # return (annual_eps_growth.iloc[-3:] >= threshold).all() | (annual_eps_growth.iloc[-4:-1] >= threshold).all()
     
     def _calculate_sales_metrics(self) -> None:
         """Calculate and store sales-related metrics."""
@@ -512,8 +514,7 @@ class StockAnalyzer:
             True if stock meets criteria, False otherwise
         """
         return (self.conditions_df.sum() >= min_conditions and 
-                self.conditions_df.get('2q_eps_growth', default=False) and
-                self.conditions_df.get('annual_eps_growth', default=False))
+                self.conditions_df.get('2q_eps_growth', default=False))
 
 
 def analyze_stock(ticker: str, eps_data: pd.DataFrame, sales_data: pd.DataFrame) -> StockAnalyzer:
