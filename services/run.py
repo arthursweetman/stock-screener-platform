@@ -118,35 +118,40 @@ class FirebaseManager:
         Returns:
             Number of documents deleted
         """
-        collection_ref = self.db.collection(collection_name)
-        deleted_count = 0
-        
-        # Get all documents in the collection
-        docs = collection_ref.stream()
-        
-        # Process in batches
-        batch = self.db.batch()
-        batch_count = 0
-        
-        for doc in docs:
-            batch.delete(doc.reference)
-            batch_count += 1
-            deleted_count += 1
+        try:
+            collection_ref = self.db.collection(collection_name)
+            deleted_count = 0
             
-            # Commit batch when it reaches the limit
-            if batch_count >= batch_size:
+            # Get all documents in the collection
+            docs = collection_ref.stream()
+            
+            # Process in batches
+            batch = self.db.batch()
+            batch_count = 0
+            
+            for doc in docs:
+                batch.delete(doc.reference)
+                batch_count += 1
+                deleted_count += 1
+                
+                # Commit batch when it reaches the limit
+                if batch_count >= batch_size:
+                    batch.commit()
+                    logger.info(f"Deleted batch of {batch_count} documents from {collection_name}")
+                    batch = self.db.batch()
+                    batch_count = 0
+            
+            # Commit any remaining documents
+            if batch_count > 0:
                 batch.commit()
-                logger.info(f"Deleted batch of {batch_count} documents from {collection_name}")
-                batch = self.db.batch()
-                batch_count = 0
-        
-        # Commit any remaining documents
-        if batch_count > 0:
-            batch.commit()
-            logger.info(f"Deleted final batch of {batch_count} documents from {collection_name}")
-        
-        logger.info(f"Total deleted: {deleted_count} documents from {collection_name}")
-        return deleted_count
+                logger.info(f"Deleted final batch of {batch_count} documents from {collection_name}")
+            
+            logger.info(f"Total deleted: {deleted_count} documents from {collection_name}")
+            return deleted_count
+            
+        except Exception as e:
+            logger.error(f"Error clearing collection {collection_name}: {e}")
+            return 0
 
 
 class StockDataProcessor:
@@ -494,6 +499,9 @@ class StockAnalysisSystem:
         
         logger.info(f"Starting historical analysis from {curr_date.strftime('%Y-%m-%d')} to present")
         
+        # Ensure active picks are cleared at the very beginning of historical analysis
+        self.firebase_manager.clear_collection('active-picks')
+
         while curr_date < datetime.datetime.now():
             # Display current date in console
             print(f"\n{'='*60}")
