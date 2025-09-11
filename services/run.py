@@ -207,7 +207,7 @@ class StockDataProcessor:
             log_error_with_context(logger, e, "loading stock data", ticker)
             return None
     
-    def analyze_ticker(self, ticker: str, stock_data: Dict[str, pd.DataFrame]) -> Optional[Dict[str, Any]]:
+    def analyze_ticker(self, ticker: str, stock_data: Dict[str, pd.DataFrame], curr_date: datetime.datetime) -> Optional[Dict[str, Any]]:
         """
         Analyze a single ticker with supplementary metrics.
         
@@ -220,10 +220,10 @@ class StockDataProcessor:
         """
         try:
             # Run main analysis
-            analyzer = StockAnalyzer(ticker, stock_data['eps'], stock_data['sales'], stock_data['balance_sheet'])
+            analyzer = StockAnalyzer(ticker, stock_data['eps'], stock_data['sales'], stock_data['balance_sheet'], curr_date)
             
             # Check if stock meets criteria
-            if not analyzer.meets_criteria(min_conditions=4):
+            if not analyzer.meets_all_criteria():
                 return None
             
             # Get comprehensive results including supplementary metrics
@@ -261,7 +261,7 @@ class StockDataProcessor:
                 if stock_data is None:
                     continue
                 
-                analysis_results = self.analyze_ticker(ticker, stock_data)
+                analysis_results = self.analyze_ticker(ticker, stock_data, curr_date)
                 
                 if analysis_results is not None:
                     curr_data[ticker] = analysis_results

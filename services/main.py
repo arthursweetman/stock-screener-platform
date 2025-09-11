@@ -9,10 +9,15 @@ from firebase_admin import credentials, firestore
 import time
 from typing import Tuple, Dict, Any
 from logging_config import setup_logging, get_logger, log_performance, log_error_with_context
+from price_fundamentals import PriceFundamentals
 
 # Initialize logger
 logger = setup_logging(log_level="INFO", log_file="stock_analysis.log")
 
+index_price_data = yf.Ticker("SPY").history(
+    start=datetime.datetime.today() - datetime.timedelta(days=365*3), 
+    end=datetime.datetime.today()
+)
 
 if not firebase_admin._apps: # Avoids re-initializing if running in an environment that might call this multiple times
     firebase_admin.initialize_app(credentials.ApplicationDefault())
@@ -25,7 +30,7 @@ class StockAnalyzer:
     specific growth criteria including EPS acceleration, sales growth, and profit margins.
     """
     
-    def __init__(self, ticker: str, eps_data: pd.DataFrame, sales_data: pd.DataFrame, balance_sheet: pd.DataFrame):
+    def __init__(self, ticker: str, eps_data: pd.DataFrame, sales_data: pd.DataFrame, balance_sheet: pd.DataFrame, curr_date: datetime.datetime):
         """
         Initialize the StockAnalyzer with ticker and financial data.
         
@@ -34,11 +39,14 @@ class StockAnalyzer:
             eps_data: DataFrame containing quarterly EPS data
             sales_data: DataFrame containing quarterly sales data
             balance_sheet: DataFrame containing balance sheet data
+            curr_date: Current date
         """
         self.ticker = ticker
         self.eps_data = eps_data
         self.sales_data = sales_data
         self.balance_sheet = balance_sheet
+        self.curr_date = curr_date
+        self.price_fundamentals = PriceFundamentals(index_price_data)
 
         # Analysis results
         self.conditions_df = pd.Series()
@@ -51,7 +59,9 @@ class StockAnalyzer:
         
         # Process the data
         self._process_data()
-        self._analyze_conditions()
+        self._analyze_eps_conditions()
+        if self.meets_eps_criteria(min_conditions=4):
+            self._analyze_price_conditions()
     
     def _process_data(self) -> None:
         """Process and clean the EPS and sales data."""
@@ -160,7 +170,16 @@ class StockAnalyzer:
             result = pd.Series([np.nan] + result, index=series.index)
         return result
     
-    def _analyze_conditions(self) -> None:
+    def _check_rs_score_conditions(self) -> bool:
+        """Check if the rs score conditions are met."""
+        return self.rs_metrics['score'] > 50
+    
+    def _check_volume_conditions(self) -> bool:
+        """Check if the volume conditions are met."""
+        # TODO: Implement this
+        return True
+    
+    def _analyze_eps_conditions(self) -> None:
         """Analyze the data and set condition flags."""
         # Single quarter super high EPS growth (>300%)
         self.conditions_df['single_q_superhigh_eps'] = (
@@ -181,6 +200,12 @@ class StockAnalyzer:
         
         # Sales metrics
         self._calculate_sales_metrics()
+
+    def _analyze_price_conditions(self) -> None:
+        """Analyze the price data and set condition flags."""
+        self.rs, self.rs_metrics, self.volume, self.stock_data = self.price_fundamentals.get_rs_and_volume_analysis(self.ticker, self.curr_date)
+        self.conditions_df['rs_score'] = self._check_rs_score_conditions()
+        # self.conditions_df['volume'] = self._check_volume_conditions()
     
     def _check_2q_eps_growth(self) -> bool:
         """Check if past 2 quarters have >40% EPS growth."""
@@ -265,6 +290,9 @@ class StockAnalyzer:
             
             # Calculate cash flow per share
             supplementary_metrics['cash_flow_metrics'] = self._calculate_cash_flow_per_share()
+
+            # Relative strength metrics (include each RS metric and the composite score)
+            supplementary_metrics['relative_strength'] = getattr(self, 'rs_metrics', None)
             
             # Calculate stability metrics
             # supplementary_metrics['stability_metrics'] = self._calculate_stability_metrics()
@@ -499,7 +527,7 @@ class StockAnalyzer:
             'supplementary_metrics': supplementary_metrics
         }
     
-    def meets_criteria(self, min_conditions: int = 4) -> bool:
+    def meets_eps_criteria(self, min_conditions: int = 4) -> bool:
         """
         Check if the stock meets the minimum criteria.
 
@@ -515,9 +543,27 @@ class StockAnalyzer:
         """
         return (self.conditions_df.sum() >= min_conditions and 
                 self.conditions_df.get('2q_eps_growth', default=False))
+    
+    def meets_price_criteria(self, min_conditions: int = 1) -> bool:
+        """
+        Check if the stock meets the price criteria.
+        
+        Returns:
+            True if stock meets criteria, False otherwise
+        """
+        return self.conditions_df.get('rs_score', default=False)
+    
+    def meets_all_criteria(self) -> bool:
+        """
+        Check if the stock meets all criteria.
+        
+        Returns:
+            True if stock meets criteria, False otherwise
+        """
+        return self.meets_eps_criteria(min_conditions=4) and self.meets_price_criteria(min_conditions=1)
 
 
-def analyze_stock(ticker: str, eps_data: pd.DataFrame, sales_data: pd.DataFrame) -> StockAnalyzer:
+def analyze_stock(ticker: str, eps_data: pd.DataFrame, sales_data: pd.DataFrame, balance_sheet: pd.DataFrame, curr_date: datetime.datetime) -> StockAnalyzer:
     """
     Convenience function to analyze a stock.
     
@@ -525,11 +571,12 @@ def analyze_stock(ticker: str, eps_data: pd.DataFrame, sales_data: pd.DataFrame)
         ticker: Stock ticker symbol
         eps_data: DataFrame containing quarterly EPS data
         sales_data: DataFrame containing quarterly sales data
+        curr_date: Current date
         
     Returns:
         StockAnalyzer instance with analysis results
     """
-    return StockAnalyzer(ticker, eps_data, sales_data)
+    return StockAnalyzer(ticker, eps_data, sales_data, balance_sheet, curr_date=curr_date)
 
 
 if __name__ == "__main__":
@@ -538,7 +585,7 @@ if __name__ == "__main__":
     balance_sheet_dir = "alphavantage_output/BALANCE_SHEET/nasdaq"
     sales_dir = "alphavantage_output/INCOME_STATEMENT/nasdaq"
     out_dir = "analysis_output"
-
+    curr_date = datetime.datetime.today()
     # Ensure output directory exists
     os.makedirs(out_dir, exist_ok=True)
     
@@ -555,10 +602,9 @@ if __name__ == "__main__":
                 continue
             
             # Create analyzer instance
-            analyzer = StockAnalyzer(ticker, eps_data, sales_data, balance_sheet)
-            
+            analyzer = StockAnalyzer(ticker, eps_data, sales_data, balance_sheet, curr_date=curr_date)
             # Check if stock meets criteria
-            if analyzer.meets_criteria(min_conditions=5):
+            if analyzer.meets_all_criteria():
                 analyzer.conditions_df.to_csv(f"{out_dir}/{ticker}_output.csv")
                 logger.info(f"{ticker}: Meets criteria")
             
