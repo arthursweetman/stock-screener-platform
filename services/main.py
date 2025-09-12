@@ -49,7 +49,8 @@ class StockAnalyzer:
         self.price_fundamentals = PriceFundamentals(index_price_data)
 
         # Analysis results
-        self.conditions_df = pd.Series()
+        self.conditions_eps_df = pd.Series()
+        self.conditions_price_df = pd.Series()
         self.sales_metrics = {}
         
         # Directory paths
@@ -170,9 +171,9 @@ class StockAnalyzer:
             result = pd.Series([np.nan] + result, index=series.index)
         return result
     
-    def _check_rs_score_conditions(self) -> bool:
+    def _check_rs_score_conditions(self, min_score: int = 70) -> bool:
         """Check if the rs score conditions are met."""
-        return self.rs_metrics['score'] > 50
+        return self.rs_metrics['score'] > min_score
     
     def _check_volume_conditions(self) -> bool:
         """Check if the volume conditions are met."""
@@ -182,21 +183,21 @@ class StockAnalyzer:
     def _analyze_eps_conditions(self) -> None:
         """Analyze the data and set condition flags."""
         # Single quarter super high EPS growth (>300%)
-        self.conditions_df['single_q_superhigh_eps'] = (
+        self.conditions_eps_df['single_q_superhigh_eps'] = (
             self.eps_data['pct_change'].iloc[-1] > 3
         )
         
         # Past 2 quarters EPS growth (>40% each)
-        self.conditions_df['2q_eps_growth'] = self._check_2q_eps_growth()
+        self.conditions_eps_df['2q_eps_growth'] = self._check_2q_eps_growth()
         
         # Accelerated growth in past 10 quarters
-        self.conditions_df['acc_qs'] = self._check_accelerated_growth()
+        self.conditions_eps_df['acc_qs'] = self._check_accelerated_growth()
         
         # Recent EPS vs typical EPS
-        self.conditions_df['2q_eps_vs_typical'] = self._check_eps_vs_typical()
+        self.conditions_eps_df['2q_eps_vs_typical'] = self._check_eps_vs_typical()
         
         # Annual EPS growth >25% for the past 3 years or the 3 previous years before this one
-        self.conditions_df['annual_eps_growth'] = self._check_annual_eps_growth()
+        self.conditions_eps_df['annual_eps_growth'] = self._check_annual_eps_growth()
         
         # Sales metrics
         self._calculate_sales_metrics()
@@ -204,7 +205,7 @@ class StockAnalyzer:
     def _analyze_price_conditions(self) -> None:
         """Analyze the price data and set condition flags."""
         self.rs, self.rs_metrics, self.volume, self.stock_data = self.price_fundamentals.get_rs_and_volume_analysis(self.ticker, self.curr_date)
-        self.conditions_df['rs_score'] = self._check_rs_score_conditions()
+        self.conditions_price_df['rs_score'] = self._check_rs_score_conditions(min_score=80)
         # self.conditions_df['volume'] = self._check_volume_conditions()
     
     def _check_2q_eps_growth(self) -> bool:
@@ -510,7 +511,7 @@ class StockAnalyzer:
         Returns:
             Tuple containing conditions DataFrame and sales metrics dictionary
         """
-        return self.conditions_df, self.sales_metrics
+        return self.conditions_eps_df, self.sales_metrics
     
     def get_comprehensive_results(self) -> Dict[str, Any]:
         """
@@ -522,7 +523,7 @@ class StockAnalyzer:
         supplementary_metrics = self.calculate_supplementary_metrics()
         
         return {
-            'conditions_df': self.conditions_df.to_dict(),
+            'conditions_df': pd.concat([self.conditions_eps_df, self.conditions_price_df]).to_dict(),
             'sales_metrics': self.sales_metrics,
             'supplementary_metrics': supplementary_metrics
         }
@@ -541,8 +542,8 @@ class StockAnalyzer:
         Returns:
             True if stock meets criteria, False otherwise
         """
-        return (self.conditions_df.sum() >= min_conditions and 
-                self.conditions_df.get('2q_eps_growth', default=False))
+        return (self.conditions_eps_df.sum() >= min_conditions and 
+                self.conditions_eps_df.get('2q_eps_growth', default=False))
     
     def meets_price_criteria(self, min_conditions: int = 1) -> bool:
         """
@@ -551,7 +552,7 @@ class StockAnalyzer:
         Returns:
             True if stock meets criteria, False otherwise
         """
-        return self.conditions_df.get('rs_score', default=False)
+        return self.conditions_price_df.get('rs_score', default=False)
     
     def meets_all_criteria(self) -> bool:
         """
@@ -561,6 +562,15 @@ class StockAnalyzer:
             True if stock meets criteria, False otherwise
         """
         return self.meets_eps_criteria(min_conditions=4) and self.meets_price_criteria(min_conditions=1)
+    
+    def meets_sell_criteria(self) -> bool:
+        """
+        Check if the stock meets the sell criteria.
+        
+        Returns:
+            True if stock meets criteria, False otherwise
+        """
+        return not self.meets_eps_criteria(min_conditions=4)
 
 
 def analyze_stock(ticker: str, eps_data: pd.DataFrame, sales_data: pd.DataFrame, balance_sheet: pd.DataFrame, curr_date: datetime.datetime) -> StockAnalyzer:
@@ -605,7 +615,7 @@ if __name__ == "__main__":
             analyzer = StockAnalyzer(ticker, eps_data, sales_data, balance_sheet, curr_date=curr_date)
             # Check if stock meets criteria
             if analyzer.meets_all_criteria():
-                analyzer.conditions_df.to_csv(f"{out_dir}/{ticker}_output.csv")
+                analyzer.conditions_eps_df.to_csv(f"{out_dir}/{ticker}_output.csv")
                 logger.info(f"{ticker}: Meets criteria")
             
         except Exception as e:

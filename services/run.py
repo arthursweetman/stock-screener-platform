@@ -148,7 +148,7 @@ class FirebaseManager:
             
             logger.info(f"Total deleted: {deleted_count} documents from {collection_name}")
             return deleted_count
-            
+
         except Exception as e:
             logger.error(f"Error clearing collection {collection_name}: {e}")
             return 0
@@ -225,14 +225,20 @@ class StockDataProcessor:
         """
         try:
             # Run main analysis
-            analyzer = StockAnalyzer(ticker, stock_data['eps'], stock_data['sales'], stock_data['balance_sheet'], curr_date)
+            self.analyzer = StockAnalyzer(ticker, stock_data['eps'], stock_data['sales'], stock_data['balance_sheet'], curr_date)
+            
+            # Check if stock meets sell criteria
+            if ticker=="WFRD":
+                pass
+            if self.analyzer.meets_sell_criteria():
+                self.sell_stocks.append(ticker)
             
             # Check if stock meets criteria
-            if not analyzer.meets_all_criteria():
+            if not self.analyzer.meets_all_criteria():
                 return None
             
             # Get comprehensive results including supplementary metrics
-            analysis_results = analyzer.get_comprehensive_results()
+            analysis_results = self.analyzer.get_comprehensive_results()
             
             return analysis_results
             
@@ -253,6 +259,7 @@ class StockDataProcessor:
         start_time = time.time()
         curr_data = {}
         tickers = self.get_tickers()
+        self.sell_stocks = []  # Initialize array of stocks to sell when starting to process all tickers
         
         logger.info(f"Processing {len(tickers)} tickers for date {curr_date.strftime('%Y-%m-%d')}")
         
@@ -441,7 +448,7 @@ class StockAnalysisSystem:
         
         # Find new tickers (buy) and removed tickers (sell)
         new_tickers = list(set(curr_data.keys()) - set(old_data.keys()))
-        removed_tickers = list(set(old_data.keys()) - set(curr_data.keys()))
+        removed_tickers = [s for s in old_data.keys() if s in self.data_processor.sell_stocks]
         
         # Export data for new tickers (buy)
         buy_output = self.data_exporter.export_tickers_data(new_tickers, curr_date, curr_data, action="buy")
@@ -450,13 +457,14 @@ class StockAnalysisSystem:
         
         # Clear and update Firebase
         self.firebase_manager.clear_collection('active-picks')
-        
+        tickers_to_add = (set(curr_data.keys()) | set(old_data.keys())) - set(removed_tickers)
         # Add new data to Firebase (flatten the structure for Firebase)
-        for ticker in curr_data.keys():
+        for ticker in tickers_to_add:
+            ticker_dict = curr_data[ticker] if ticker in curr_data else old_data[ticker]
             firebase_data = {
-                'conditions_df': curr_data[ticker]['conditions_df'],
-                'sales_metrics': curr_data[ticker]['sales_metrics'],
-                'supplementary_metrics': curr_data[ticker]['supplementary_metrics']
+                'conditions_df': ticker_dict['conditions_df'],
+                'sales_metrics': ticker_dict['sales_metrics'],
+                'supplementary_metrics': ticker_dict['supplementary_metrics']
             }
             self.db.collection('active-picks').document(ticker).set(firebase_data)
         
