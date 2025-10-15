@@ -1,9 +1,10 @@
 import pandas as pd
 import os
-import datetime
+from datetime import datetime, timedelta
 import yfinance as yf
 import copy
 import time
+import matplotlib.pyplot as plt
 
 SIM_FILENAME = "full_sim5.3-2019-01-01"
 OUTPUT_FILENAME = "full_sim5.3-2019-01-01-results"
@@ -17,6 +18,10 @@ class Portfolio:
         self.completed_transactions = []
 
     def buy_stock(self, ticker, stock_price, amount, date):
+        if stock_price == 0:
+            print(f"WARNING: Stock {ticker} price is 0")
+            print(f"Skipping buy of stock {ticker} on {date.strftime('%Y-%m-%d')}")
+            return
         num_shares = amount / stock_price
         self.portfolio[ticker] = {
             "num_shares": num_shares,
@@ -54,7 +59,7 @@ class Portfolio:
             return
         stock_price = curr_price if curr_price is not None else yf.Ticker(ticker).history(
             start=date,
-            end=date + datetime.timedelta(days=7)
+            end=date + timedelta(days=7)
         )["Close"].iloc[0]
         num_shares_sold = amount / stock_price
         purchase_value = num_shares_sold * self.portfolio[ticker]["buy_price"]
@@ -83,14 +88,14 @@ class Portfolio:
         time_start = time.time()
         for ticker in portfolio_copy:
             try:
-                curr_price = yf.Ticker(ticker).history(start=date, end=date + datetime.timedelta(days=7))["Close"].iloc[0]
+                curr_price = yf.Ticker(ticker).history(start=date, end=date + timedelta(days=7))["Close"].iloc[0]
             except:
                 curr_price = portfolio_copy[ticker]["buy_price"]
             portfolio_copy[ticker]["curr_price"] = curr_price
             portfolio_copy[ticker]["curr_value"] = portfolio_copy[ticker]["num_shares"] * curr_price
         total_value = self.money_to_withdraw + sum([portfolio_copy[ticker]["curr_value"] for ticker in portfolio_copy])
         time_end = time.time()
-        print(f"Time taken to get value: {round(time_end - time_start, 2)} seconds. Number of tickers: {len(portfolio_copy)}")
+        print(f"{date.strftime("%Y-%m-%d")} - Time taken to get value: {round(time_end - time_start, 2)} seconds. Number of tickers: {len(portfolio_copy)}")
         return total_value, portfolio_copy
     
     def rebalance_portfolio(self, date, stocks_to_buy: pd.DataFrame, total_value: float, portfolio_snapshot: dict, strategy = "equal_value"):
@@ -145,7 +150,7 @@ class Portfolio:
         #         # Calculate the performance of the stock so far
         #         # Give all stocks a 2-week grace period after buy_date
         #         buy_date = pd.to_datetime(portfolio_snapshot[ticker]["buy_date"])
-        #         if date - buy_date <= datetime.timedelta(days=14):
+        #         if date - buy_date <= timedelta(days=14):
         #             continue
         #         # Calculate the performance of the stock so far
         #         performance = (portfolio_snapshot[ticker]["curr_price"] - portfolio_snapshot[ticker]["buy_price"]) / portfolio_snapshot[ticker]["buy_price"]
@@ -270,6 +275,22 @@ class Portfolio:
         
         return total_value, portfolio_snapshot
 
+    def plot_portfolio_against_sp500(self):
+        sp500 = yf.Ticker("SPY").history(
+            start=pd.DataFrame(self.completed_transactions).buy_date.min(), 
+            end=datetime.today(),
+            interval="1wk"
+        )["Close"]
+        sp500 = sp500 * (10000/sp500.iloc[0])
+        portfolio_value = pd.DataFrame(self.completed_transactions).loc[
+            :,['sell_date','curr_portfolio_value']
+        ].drop_duplicates().set_index('sell_date')
+        portfolio_value.index = pd.to_datetime(portfolio_value.index)
+        plt.plot(portfolio_value['curr_portfolio_value'], label="Portfolio")
+        plt.plot(sp500, label="SP500")
+        plt.legend()
+        plt.savefig(f"portfolio_against_sp500_{datetime.today().strftime('%Y-%m-%d')}.png")
+
 
 def main():
     portfolio = Portfolio(start_balance=START_BALANCE)
@@ -312,8 +333,10 @@ def main():
         if buys.shape[0] > 0:
             curr_portfolio_value, portfolio_snapshot = portfolio.rebalance_portfolio(date, df, total_value, portfolio_snapshot, strategy = "priority_sell")
         # print(round(portfolio.money_to_withdraw, 2))
+
+    portfolio.plot_portfolio_against_sp500()
     portfolio.save_results(OUTPUT_FILENAME)
-    print(round(portfolio.get_value(datetime.datetime.today())[0], 2))
+    print(round(portfolio.get_value(datetime.today())[0], 2))
     pass
 
 
