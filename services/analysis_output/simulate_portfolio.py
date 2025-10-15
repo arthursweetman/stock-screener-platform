@@ -5,8 +5,8 @@ import yfinance as yf
 import copy
 import time
 
-SIM_FILENAME = "full_sim5.2-withsellrules2"
-OUTPUT_FILENAME = "full_sim5.2-withsellrules-results"
+SIM_FILENAME = "full_sim5.3-2019-01-01"
+OUTPUT_FILENAME = "full_sim5.3-2019-01-01-results"
 START_BALANCE = 10000
 MAX_POSITIONS = 15
 
