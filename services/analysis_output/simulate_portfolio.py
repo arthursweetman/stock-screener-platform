@@ -12,10 +12,11 @@ START_BALANCE = 10000
 MAX_POSITIONS = 15
 
 class Portfolio:
-    def __init__(self, start_balance=10000):
+    def __init__(self, start_balance=10000, simulation_input = pd.DataFrame()):
         self.money_to_withdraw = start_balance
         self.portfolio = {}
         self.completed_transactions = []
+        self.simulation_input = simulation_input
 
     def buy_stock(self, ticker, stock_price, amount, date):
         if stock_price == 0:
@@ -37,6 +38,14 @@ class Portfolio:
         amount = self.portfolio[ticker]["num_shares"] * stock_price
         purchase_value = self.portfolio[ticker]["num_shares"] * self.portfolio[ticker]["buy_price"]
         self.money_to_withdraw += amount
+        if sale_reason == "underperformance":
+            hypothetical_sale = self.simulation_input.set_index(["ticker", "buy_date"]).loc[(ticker, self.portfolio[ticker]["buy_date"])]
+            if pd.isna(hypothetical_sale['sell_date']):
+                wbsp, wbsd = None, None
+            else:
+                wbsp, wbsd = round(hypothetical_sale['sell_price'], 2), hypothetical_sale['sell_date'].strftime("%Y-%m-%d")
+        else:
+            wbsp, wbsd = None, None
         self.completed_transactions.append({
             "ticker": ticker,
             "buy_price": round(self.portfolio[ticker]["buy_price"], 2),
@@ -49,7 +58,9 @@ class Portfolio:
             "sell_date": date.strftime("%Y-%m-%d"),
             "curr_portfolio_value": round(curr_portfolio_value, 2),
             "sale_type": "full",
-            "sale_reason": sale_reason
+            "sale_reason": sale_reason,
+            "would_be_sell_date": wbsd,
+            "would_be_sell_price": wbsp
         })
         del self.portfolio[ticker]
     
@@ -293,10 +304,10 @@ class Portfolio:
 
 
 def main():
-    portfolio = Portfolio(start_balance=START_BALANCE)
     simulation = pd.read_csv(f"completed_sim_results/{SIM_FILENAME}.csv", index_col=0)
     simulation['buy_date'] = pd.to_datetime(simulation['buy_date'])
     simulation['sell_date'] = pd.to_datetime(simulation['sell_date'])
+    portfolio = Portfolio(start_balance=START_BALANCE, simulation_input=simulation)
     # Separate buy and sell actions into individual rows
     # current rows: ticker, buy_price, buy_date, sell_price, sell_date, gain
     # new rows: ticker, action, price, date
