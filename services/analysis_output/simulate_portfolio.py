@@ -198,8 +198,9 @@ class Portfolio:
                     bp = portfolio_snapshot[t]["buy_price"]
                     bd = pd.to_datetime(portfolio_snapshot[t]["buy_date"])
                     days = max(1, (date - bd).days)
-                    ratio = ((cp / bp) - 1) if bp else 1.0
-                    apy = ((ratio) * (365.0 / days)) + 1  # user-defined APY proxy
+                    ratio = (cp / bp) if bp else 1.0
+                    # Use Compound Annual Growth Rate (CAGR) as the APY proxy
+                    cagr = ((ratio) ** (365.0 / days)) - 1
                     cv = portfolio_snapshot[t]["curr_value"]
                     hs.append({
                         "ticker": t,
@@ -207,7 +208,7 @@ class Portfolio:
                         "buy_price": bp,
                         "days": days,
                         "ratio": ratio,
-                        "apy": apy,
+                        "apy": cagr,
                         "curr_value": cv
                     })
                 return hs
