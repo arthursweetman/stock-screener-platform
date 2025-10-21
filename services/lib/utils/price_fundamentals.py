@@ -2,6 +2,7 @@ import yfinance as yf
 import datetime
 import pandas as pd
 import numpy as np
+import matplotlib.pyplot as plt
 
 class PriceFundamentals:
     """
@@ -22,13 +23,15 @@ class PriceFundamentals:
             span: Number of days to look back
         """
 
-        stock = yf.Ticker(stock)
-        stock_data = stock.history(
+        stock_data = yf.Ticker(stock).history(
             start=curr_date - datetime.timedelta(days=span), 
             end=curr_date
         )
         rs, rs_metrics = self._get_relative_strength(stock_data, curr_date)
-        volume = self._get_volume_analysis(stock_data)
+        if rs_metrics['score'] >= 80:
+            volume = self._get_volume_analysis(stock_data, stock)
+        else:
+            volume = None
         return rs, rs_metrics, volume, stock_data
         
     def _get_relative_strength(self, stock_data: pd.DataFrame, curr_date: datetime.datetime):
@@ -82,13 +85,151 @@ class PriceFundamentals:
 
         return rs, rs_metrics
     
-    def _get_volume_analysis(self, stock_data: pd.DataFrame):
+    def _get_volume_analysis(self, stock_data: pd.DataFrame, ticker: str):
         """
         Get the volume analysis of a stock.
 
         Args:
             stock_data: Stock data
         """
-        return stock_data['Volume']
-    
+        import matplotlib.dates as mdates
+        from matplotlib.gridspec import GridSpec
+
+        # Prep data for color
+        stock_data = stock_data.copy()
+        stock_data['prev_close'] = stock_data['Close'].shift(1)
+        stock_data['up'] = stock_data['Close'] >= stock_data['prev_close']
+        stock_data['90d_avg'] = stock_data['Volume'].rolling(window=90, min_periods=1).mean()
+
+        ticker = getattr(stock_data, 'ticker', None)
+        if ticker is None:
+            ticker = getattr(stock_data.index, 'name', None) or "Ticker"
+
+        # --- Combined Daily High, Low, Close & Volume (log) ---
+        # To make the daily chart look continuous with no gaps for non-trading days,
+        # plot using integer indices for the x-axis but format them as dates
+
+        trading_days = stock_data.index
+        x_range = np.arange(len(trading_days))  # continuous integer range for trading days
+
+        fig = plt.figure(figsize=(14, 8))
+        gs = GridSpec(4, 1, height_ratios=[3, 0, 0, 1], hspace=0.03)
+        ax_price = fig.add_subplot(gs[:3, 0])
+        ax_vol = fig.add_subplot(gs[3, 0], sharex=ax_price)
+
+        width = 0.6
+        for i, (idx, row) in enumerate(stock_data.iterrows()):
+            color = 'green' if row['up'] else 'red'
+            # Draw high-low line (continuous x-axis)
+            ax_price.plot([i, i], [row['Low'], row['High']], color=color, linewidth=0.5, zorder=1)
+            # Draw close as a dash "-"
+            ax_price.plot(
+                [i - width / 3, i + width / 3],
+                [row['Close'], row['Close']],
+                color=color, linewidth=1, solid_capstyle="butt", zorder=2
+            )
+        ax_price.set_yscale('log')
+        ax_price.set_ylabel('Price ($, log scale)')
+        ax_price.set_title(f'{ticker}: Daily High/Low/Close and Volume (Log Scales)')
+
+        # Move y-axis ticks to the right for price and add very light gray gridlines
+        ax_price.yaxis.tick_right()
+        ax_price.yaxis.set_label_position("right")
+        ax_price.grid(which='both', color="#E0E0E0", linestyle='-', linewidth=0.5, axis='y', zorder=0)
+
+        # --- Volume chart below ---
+        vols = stock_data['Volume']
+        bar_colors = ['green' if val else 'red' for val in stock_data['up']]
+        ax_vol.bar(x_range, vols, color=bar_colors, width=0.75, alpha=0.7, label='Volume', zorder=1)
+        ax_vol.plot(x_range, stock_data['90d_avg'], color='blue', linewidth=2, label='90-Day Avg', zorder=2)
+        ax_vol.set_yscale('log')
+        ax_vol.set_ylabel('Volume\n(log scale)')
+        ax_vol.set_xlabel('Date')
+        ax_vol.legend(loc="upper left")
+
+        # Move y-axis ticks to the right for volume and add very light gray gridlines
+        ax_vol.yaxis.tick_right()
+        ax_vol.yaxis.set_label_position("right")
+        ax_vol.grid(which='both', color="#E0E0E0", linestyle='-', linewidth=0.5, axis='y', zorder=0)
+
+        # Format the x-axis to show date labels at appropriate ticks
+        def format_date(x, pos=None):
+            if 0 <= int(x) < len(trading_days):
+                return trading_days[int(x)].strftime('%Y-%m-%d')
+            else:
+                return ""
+        ax_vol.xaxis.set_major_locator(plt.MaxNLocator(12))
+        ax_vol.xaxis.set_major_formatter(plt.FuncFormatter(format_date))
+        ax_price.xaxis.set_major_locator(plt.MaxNLocator(12))
+        ax_price.xaxis.set_major_formatter(plt.FuncFormatter(format_date))
+
+        fig.autofmt_xdate()
+        plt.setp(ax_price.get_xticklabels(), visible=False)
+        plt.tight_layout()
+        plt.savefig("candlestick_and_volume_log.png")
+        plt.close()
+
+        # -------- Weekly High, Low, Close & Volume (log, stacked) --------
+        # Aggregate to weekly high, low, close, and volume
+        weekly = stock_data.resample('W').agg({
+            'High': 'max',
+            'Low': 'min',
+            'Close': 'last',
+            'Volume': 'sum'
+        })
+
+        weekly['prev_close'] = weekly['Close'].shift(1)
+        weekly['up'] = weekly['Close'] >= weekly['prev_close']
+        weekly['18w_avg'] = weekly['Volume'].rolling(window=18, min_periods=1).mean()
+
+        fig = plt.figure(figsize=(14, 8))
+        gs = GridSpec(4, 1, height_ratios=[3, 0, 0, 1], hspace=0.03)
+        ax_price = fig.add_subplot(gs[:3, 0])
+        ax_vol = fig.add_subplot(gs[3, 0], sharex=ax_price)
+
+        width = 3  # wider bar for weeks
+        for idx, row in weekly.iterrows():
+            color = 'green' if row['up'] else 'red'
+            # Draw high-low line
+            ax_price.plot([idx, idx], [row['Low'], row['High']], color=color, linewidth=1.5, zorder=1)
+            # Draw close price as a dash "-"
+            ax_price.plot(
+                [mdates.date2num(idx) - width / 2.5, mdates.date2num(idx) + width / 2.5],
+                [row['Close'], row['Close']],
+                color=color, linewidth=2, solid_capstyle="butt", zorder=2
+            )
+        ax_price.set_yscale('log')
+        ax_price.set_ylabel('Price ($, log scale)')
+        ax_price.set_title(f'{ticker}: Weekly High/Low/Close and Volume (Log Scales)')
+        ax_price.xaxis.set_major_locator(mdates.AutoDateLocator())
+        ax_price.xaxis.set_major_formatter(mdates.DateFormatter('%Y-%m'))
+
+        # Move y-axis ticks to the right for price (weekly) and add very light gray gridlines
+        ax_price.yaxis.tick_right()
+        ax_price.yaxis.set_label_position("right")
+        ax_price.grid(which='both', color="#E0E0E0", linestyle='-', linewidth=0.5, axis='y', zorder=0)
+
+        # Volume for weeks
+        vols = weekly['Volume']
+        bar_colors = ['green' if val else 'red' for val in weekly['up']]
+        ax_vol.bar(weekly.index, vols, color=bar_colors, width=2.9, alpha=0.7, label='Volume', zorder=1)
+        ax_vol.plot(weekly.index, weekly['18w_avg'], color='blue', linewidth=2, label='18-Week Avg', zorder=2)
+        ax_vol.set_yscale('log')
+        ax_vol.set_ylabel('Volume\n(log scale)')
+        ax_vol.set_xlabel('Date')
+        ax_vol.xaxis.set_major_locator(mdates.AutoDateLocator())
+        ax_vol.xaxis.set_major_formatter(mdates.DateFormatter('%Y-%m'))
+        ax_vol.legend(loc="upper left")
+
+        # Move y-axis ticks to the right for volume (weekly) and add very light gray gridlines
+        ax_vol.yaxis.tick_right()
+        ax_vol.yaxis.set_label_position("right")
+        ax_vol.grid(which='both', color="#E0E0E0", linestyle='-', linewidth=0.5, axis='y', zorder=0)
+
+        fig.autofmt_xdate()
+        plt.setp(ax_price.get_xticklabels(), visible=False)
+        plt.tight_layout()
+        plt.savefig("candlestick_weekly_log.png")
+        plt.close()
+        pass
     
