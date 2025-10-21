@@ -17,20 +17,20 @@ from dataclasses import dataclass
 from logging_utils.logging_config import setup_logging, get_logger, log_performance, log_error_with_context
 
 # Initialize logger
-logger = setup_logging(log_level="INFO", log_file="../../logs/stock_analysis.log")
+logger = setup_logging(log_level="INFO", log_file="logs/stock_analysis.log")
 
 
 @dataclass
 class Config:
     """Configuration settings for the stock analysis system."""
     start_date: datetime.datetime = datetime.datetime.strptime("2019-01-01", "%Y-%m-%d")
-    service_account_path: str = "../conf/DEV/stonks-420620-27afe36c93eb.json"
+    service_account_path: str = "conf/DEV/stonks-420620-27afe36c93eb.json"
     project_id: str = "stonks-420620"
-    eps_dir: str = "resources/alphavantage_output/EARNINGS/nasdaq"
-    sales_dir: str = "resources/alphavantage_output/INCOME_STATEMENT/nasdaq"
-    balance_sheet_dir: str = "resources/alphavantage_output/BALANCE_SHEET/nasdaq"
-    analysis_dir: str = "resources/other_data/analysis"
-    output_dir: str = "../analysis_output/outdata"
+    eps_dir: str = "lib/resources/alphavantage_output/EARNINGS/nasdaq"
+    sales_dir: str = "lib/resources/alphavantage_output/INCOME_STATEMENT/nasdaq"
+    balance_sheet_dir: str = "lib/resources/alphavantage_output/BALANCE_SHEET/nasdaq"
+    analysis_dir: str = "lib/resources/other_data/analysis"
+    output_dir: str = "analysis_output/outdata"
 
 
 class FirebaseManager:

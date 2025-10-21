@@ -12,7 +12,7 @@ from logging_utils.logging_config import setup_logging, get_logger, log_performa
 from utils.price_fundamentals import PriceFundamentals
 
 # Initialize logger
-logger = setup_logging(log_level="INFO", log_file="../../logs/stock_analysis.log")
+logger = setup_logging(log_level="INFO", log_file="logs/stock_analysis.log")
 
 index_price_data = yf.Ticker("SPY").history(
     start=datetime.datetime.today() - datetime.timedelta(days=365*7), 
@@ -54,9 +54,9 @@ class StockAnalyzer:
         self.sales_metrics = {}
         
         # Directory paths
-        self.price_dir = "resources/other_data/price"
-        self.analysis_dir = "resources/other_data/analysis"
-        self.out_dir = "../analysis_output/outdata"
+        self.price_dir = "lib/resources/other_data/price"
+        self.analysis_dir = "lib/resources/other_data/analysis"
+        self.out_dir = "analysis_output/outdata"
         
         # Process the data
         self._process_data()
