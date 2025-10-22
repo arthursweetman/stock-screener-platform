@@ -49,7 +49,7 @@ thead th { position: sticky; top: 0; background: #111827; }
 th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); font-size: 13px; }
 tbody tr:hover { background: rgba(167,139,250,0.06); }
 
-/* EPS table 4-row cyclic gradient coloring */
+/* EPS/Sales table 4-row cyclic gradient coloring */
 .eps-table-wrap table tbody tr:nth-child(4n+1) { background-color: rgba(78, 197, 244, 0.19); }
 .eps-table-wrap table tbody tr:nth-child(4n+2) { background-color: rgba(78, 197, 244, 0.13); }
 .eps-table-wrap table tbody tr:nth-child(4n+3) { background-color: rgba(78, 197, 244, 0.08); }

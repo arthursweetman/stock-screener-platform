@@ -541,6 +541,57 @@ class DataExporter:
         except Exception as e:
             log_error_with_context(logger, e, "building sales table", ticker)
 
+        # Build combined EPS + Sales quarterly table
+        eps_sales_table_html = "<div>No combined EPS + Sales data available.</div>"
+        try:
+            # Load raw EPS and Sales CSVs
+            eps_csv = os.path.join(self.config.analysis_dir, f"{ticker}_analysis.csv")
+            sales_csv = os.path.join(self.config.sales_dir, f"{ticker}.csv")
+            if os.path.exists(eps_csv) and os.path.exists(sales_csv):
+                eps_df = pd.read_csv(eps_csv)
+                sales_df = pd.read_csv(sales_csv)
+                # Ensure dates
+                if "fiscalDateEnding" in eps_df.columns:
+                    eps_df["fiscalDateEnding"] = pd.to_datetime(eps_df["fiscalDateEnding"], errors="coerce")
+                if "fiscalDateEnding" in sales_df.columns:
+                    sales_df["fiscalDateEnding"] = pd.to_datetime(sales_df["fiscalDateEnding"], errors="coerce")
+                # Minimal columns
+                eps_cols = [c for c in ["fiscalDateEnding", "reportedEPS", "pct_change"] if c in eps_df.columns]
+                sales_cols = [c for c in ["fiscalDateEnding", "totalRevenue", "netIncome"] if c in sales_df.columns]
+                if "totalRevenue" in sales_cols and "netIncome" in sales_cols:
+                    sales_df["profit_margin"] = sales_df["netIncome"] / sales_df["totalRevenue"]
+                # Compute sales YoY growth per quarter (by same quarter last year)
+                if "totalRevenue" in sales_cols:
+                    sales_df = sales_df.sort_values("fiscalDateEnding")
+                    sales_df["sales_yoy"] = sales_df.set_index("fiscalDateEnding")["totalRevenue"].pct_change(4).values
+                # Merge on date
+                merged = None
+                if eps_cols and sales_cols:
+                    merged = pd.merge(
+                        eps_df[eps_cols],
+                        sales_df[[c for c in ["fiscalDateEnding", "totalRevenue", "profit_margin", "sales_yoy"] if c in sales_df.columns]],
+                        on="fiscalDateEnding",
+                        how="inner"
+                    )
+                if merged is not None and not merged.empty:
+                    merged = merged.sort_values("fiscalDateEnding", ascending=False)
+                    # Rename columns for clarity
+                    rename_map = {"pct_change": "eps_yoy", "totalRevenue": "revenue"}
+                    merged = merged.rename(columns=rename_map)
+                    # Format numeric columns reasonably for HTML display
+                    for col in ["reportedEPS", "eps_yoy", "revenue", "profit_margin", "sales_yoy"]:
+                        if col in merged.columns:
+                            if col in ["eps_yoy", "profit_margin", "sales_yoy"]:
+                                merged[col] = merged[col].apply(lambda x: None if pd.isna(x) else round(float(x), 2))
+                            elif col == "reportedEPS":
+                                merged[col] = merged[col].apply(lambda x: None if pd.isna(x) else round(float(x), 3))
+                            elif col == "revenue":
+                                # format with commas, keep as string for HTML
+                                merged[col] = merged[col].apply(lambda x: None if pd.isna(x) else f"{float(x):,.0f}")
+                    eps_sales_table_html = merged.to_html(index=False)
+        except Exception as e:
+            log_error_with_context(logger, e, "building EPS + Sales table", ticker)
+
         # Prepare template placeholders
         try:
             template_path = os.path.join("lib", "resources", "help.html")
@@ -575,6 +626,7 @@ class DataExporter:
         help_html = help_html.replace("{{WEEKLY_CHART_IMAGE}}", weekly_rel)
         help_html = help_html.replace("{{EPS_TABLE_HTML}}", eps_table_html)
         help_html = help_html.replace("{{ANNUAL_EPS_TABLE_HTML}}", annual_eps_table_html)
+        help_html = help_html.replace("{{EPS_SALES_TABLE_HTML}}", eps_sales_table_html)
         help_html = help_html.replace("{{RS_TABLE_HTML}}", rs_table_html)
         help_html = help_html.replace("{{SALES_TABLE_HTML}}", sales_table_html)
 
