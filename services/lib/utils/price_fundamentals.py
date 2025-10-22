@@ -245,4 +245,91 @@ class PriceFundamentals:
             plt.savefig(weekly_path)
         plt.close()
         return {"daily": daily_path, "weekly": weekly_path}
+
+    def generate_spy_weekly_chart(self, curr_date: datetime.datetime, span: int = 365, output_dir: str | None = None) -> str | None:
+        """Generate a SPY weekly chart over a limited range by re-querying yfinance.
+
+        Args:
+            curr_date: Anchor date for the chart end
+            span: Lookback days from curr_date
+            output_dir: Directory to save the chart
+
+        Returns:
+            Path to the saved SPY weekly chart or None
+        """
+        import matplotlib.dates as mdates
+        from matplotlib.gridspec import GridSpec
+        import yfinance as yf
+
+        try:
+            if output_dir:
+                os.makedirs(output_dir, exist_ok=True)
+            start_date = curr_date - datetime.timedelta(days=span)
+            spy = yf.Ticker("SPY").history(start=start_date, end=curr_date)
+            if spy.empty:
+                return None
+
+            weekly = spy.resample('W').agg({
+                'High': 'max',
+                'Low': 'min',
+                'Close': 'last',
+                'Volume': 'sum'
+            })
+
+            weekly['prev_close'] = weekly['Close'].shift(1)
+            weekly['up'] = weekly['Close'] >= weekly['prev_close']
+            weekly['18w_avg'] = weekly['Volume'].rolling(window=18, min_periods=1).mean()
+
+            fig = plt.figure(figsize=(14, 8))
+            gs = GridSpec(4, 1, height_ratios=[3, 0, 0, 1], hspace=0.03)
+            ax_price = fig.add_subplot(gs[:3, 0])
+            ax_vol = fig.add_subplot(gs[3, 0], sharex=ax_price)
+
+            width = 3
+            for idx, row in weekly.iterrows():
+                color = 'green' if row['up'] else 'red'
+                ax_price.plot([idx, idx], [row['Low'], row['High']], color=color, linewidth=1.5, zorder=1)
+                ax_price.plot(
+                    [mdates.date2num(idx) - width / 2.5, mdates.date2num(idx) + width / 2.5],
+                    [row['Close'], row['Close']],
+                    color=color, linewidth=2, solid_capstyle="butt", zorder=2
+                )
+            ax_price.set_yscale('log')
+            ax_price.set_ylabel('Price ($, log scale)')
+            ax_price.set_title('SPY: Weekly High/Low/Close and Volume (Log Scales)')
+            ax_price.xaxis.set_major_locator(mdates.AutoDateLocator())
+            ax_price.xaxis.set_major_formatter(mdates.DateFormatter('%Y-%m'))
+
+            ax_price.yaxis.tick_right()
+            ax_price.yaxis.set_label_position("right")
+            ax_price.grid(which='both', color="#E0E0E0", linestyle='-', linewidth=0.5, axis='y', zorder=0)
+
+            vols = weekly['Volume']
+            bar_colors = ['green' if val else 'red' for val in weekly['up']]
+            ax_vol.bar(weekly.index, vols, color=bar_colors, width=2.9, alpha=0.7, label='Volume', zorder=1)
+            ax_vol.plot(weekly.index, weekly['18w_avg'], color='blue', linewidth=2, label='18-Week Avg', zorder=2)
+            ax_vol.set_yscale('log')
+            ax_vol.set_ylabel('Volume\n(log scale)')
+            ax_vol.set_xlabel('Date')
+            ax_vol.xaxis.set_major_locator(mdates.AutoDateLocator())
+            ax_vol.xaxis.set_major_formatter(mdates.DateFormatter('%Y-%m'))
+            ax_vol.legend(loc="upper left")
+
+            ax_vol.yaxis.tick_right()
+            ax_vol.yaxis.set_label_position("right")
+            ax_vol.grid(which='both', color="#E0E0E0", linestyle='-', linewidth=0.5, axis='y', zorder=0)
+
+            fig.autofmt_xdate()
+            plt.setp(ax_price.get_xticklabels(), visible=False)
+            plt.tight_layout()
+
+            if not output_dir:
+                return None
+            out_path = os.path.join(output_dir, "SPY_weekly_log.png")
+            plt.savefig(out_path)
+            plt.close()
+            return out_path
+        except Exception:
+            plt.close()
+            return None
     

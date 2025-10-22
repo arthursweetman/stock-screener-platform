@@ -469,7 +469,7 @@ class DataExporter:
 
         sales_metrics = data.get(ticker, {}).get("sales_metrics", {}) if ticker in data else {}
 
-        # Generate charts for this ticker in the run's charts directory
+        # Generate charts for this ticker and SPY in the run's charts directory
         try:
             index_price_data = yf.Ticker("SPY").history(
                 start=datetime.datetime.today() - datetime.timedelta(days=365*7),
@@ -477,6 +477,9 @@ class DataExporter:
             )
             pf = PriceFundamentals(index_price_data)
             _,_,chart_paths,_ = pf.get_rs_and_volume_analysis(ticker, curr_date, span=365, output_dir=charts_dir)
+            spy_weekly_path = pf.generate_spy_weekly_chart(curr_date=curr_date, span=365, output_dir=charts_dir)
+            if spy_weekly_path:
+                chart_paths["spy_weekly"] = spy_weekly_path
         except Exception as e:
             chart_paths = {"daily": None, "weekly": None}
             log_error_with_context(logger, e, "generating charts for help report", ticker)
@@ -624,6 +627,8 @@ class DataExporter:
         help_html = help_html.replace("{{SALES_SUPPORT}}", "Yes" if sales_support else "No")
         help_html = help_html.replace("{{DAILY_CHART_IMAGE}}", daily_rel)
         help_html = help_html.replace("{{WEEKLY_CHART_IMAGE}}", weekly_rel)
+        spy_weekly_rel = os.path.join("..", "charts", os.path.basename(chart_paths.get("spy_weekly") or "")) if chart_paths.get("spy_weekly") else ""
+        help_html = help_html.replace("{{SPY_WEEKLY_CHART_IMAGE}}", spy_weekly_rel)
         help_html = help_html.replace("{{EPS_TABLE_HTML}}", eps_table_html)
         help_html = help_html.replace("{{ANNUAL_EPS_TABLE_HTML}}", annual_eps_table_html)
         help_html = help_html.replace("{{EPS_SALES_TABLE_HTML}}", eps_sales_table_html)
