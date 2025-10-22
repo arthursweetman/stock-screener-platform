@@ -43,10 +43,17 @@ figure img { width: 100%; height: auto; border-radius: 8px; border: 1px solid va
 figure figcaption { color: var(--muted); font-size: 12px; text-align: center; margin-top: 6px; }
 
 .table-wrap { overflow: auto; border-radius: 8px; border: 1px solid var(--border); }
+.eps-table-wrap { height: 360px; }
 table { width: 100%; border-collapse: collapse; background: #0b1220; }
 thead th { position: sticky; top: 0; background: #111827; }
 th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); font-size: 13px; }
 tbody tr:hover { background: rgba(167,139,250,0.06); }
+
+/* EPS table 4-row cyclic gradient coloring */
+.eps-table-wrap table tbody tr:nth-child(4n+1) { background-color: rgba(78, 197, 244, 0.19); }
+.eps-table-wrap table tbody tr:nth-child(4n+2) { background-color: rgba(78, 197, 244, 0.13); }
+.eps-table-wrap table tbody tr:nth-child(4n+3) { background-color: rgba(78, 197, 244, 0.08); }
+.eps-table-wrap table tbody tr:nth-child(4n+4) { background-color: rgba(78, 197, 244, 0.04); }
 
 .kv { display: grid; grid-template-columns: 220px 1fr; gap: 8px; }
 .kv .k { color: var(--muted); }

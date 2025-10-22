@@ -4,6 +4,8 @@ import matplotlib.pyplot as plt
 import datetime
 import yfinance as yf
 import os
+import logging
+import warnings
 import firebase_admin
 from firebase_admin import credentials, firestore
 import time
@@ -13,6 +15,7 @@ from utils.price_fundamentals import PriceFundamentals
 
 # Initialize logger
 logger = setup_logging(log_level="INFO", log_file="logs/stock_analysis.log")
+logging.captureWarnings(True)
 
 index_price_data = yf.Ticker("SPY").history(
     start=datetime.datetime.today() - datetime.timedelta(days=365*7), 

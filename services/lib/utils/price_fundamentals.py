@@ -3,6 +3,7 @@ import datetime
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+import os
 
 class PriceFundamentals:
     """
@@ -13,7 +14,7 @@ class PriceFundamentals:
         self.index_price_data = index_price_data
 
 
-    def get_rs_and_volume_analysis(self, stock: str, curr_date: datetime.datetime, span:int=365):
+    def get_rs_and_volume_analysis(self, stock: str, curr_date: datetime.datetime, span:int=365, output_dir: str | None = None):
         """
         Get the relative strength and volume analysis of a stock.
 
@@ -29,10 +30,10 @@ class PriceFundamentals:
         )
         rs, rs_metrics = self._get_relative_strength(stock_data, curr_date)
         if rs_metrics['score'] >= 80:
-            volume = self._get_volume_analysis(stock_data, stock)
+            chart_images = self._get_volume_analysis(stock_data, stock, output_dir=output_dir)
         else:
-            volume = None
-        return rs, rs_metrics, volume, stock_data
+            chart_images = None
+        return rs, rs_metrics, chart_images, stock_data
         
     def _get_relative_strength(self, stock_data: pd.DataFrame, curr_date: datetime.datetime):
         """
@@ -85,7 +86,7 @@ class PriceFundamentals:
 
         return rs, rs_metrics
     
-    def _get_volume_analysis(self, stock_data: pd.DataFrame, ticker: str):
+    def _get_volume_analysis(self, stock_data: pd.DataFrame, ticker: str, output_dir: str | None = None):
         """
         Get the volume analysis of a stock.
 
@@ -101,9 +102,13 @@ class PriceFundamentals:
         stock_data['up'] = stock_data['Close'] >= stock_data['prev_close']
         stock_data['90d_avg'] = stock_data['Volume'].rolling(window=90, min_periods=1).mean()
 
-        ticker = getattr(stock_data, 'ticker', None)
-        if ticker is None:
-            ticker = getattr(stock_data.index, 'name', None) or "Ticker"
+        # Ensure output directory exists
+        if output_dir:
+            os.makedirs(output_dir, exist_ok=True)
+
+        resolved_ticker = ticker or getattr(stock_data, 'ticker', None)
+        if resolved_ticker is None:
+            resolved_ticker = getattr(stock_data.index, 'name', None) or "Ticker"
 
         # --- Combined Daily High, Low, Close & Volume (log) ---
         # To make the daily chart look continuous with no gaps for non-trading days,
@@ -130,7 +135,7 @@ class PriceFundamentals:
             )
         ax_price.set_yscale('log')
         ax_price.set_ylabel('Price ($, log scale)')
-        ax_price.set_title(f'{ticker}: Daily High/Low/Close and Volume (Log Scales)')
+        ax_price.set_title(f'{resolved_ticker}: Daily High/Low/Close and Volume (Log Scales)')
 
         # Move y-axis ticks to the right for price and add very light gray gridlines
         ax_price.yaxis.tick_right()
@@ -166,7 +171,11 @@ class PriceFundamentals:
         fig.autofmt_xdate()
         plt.setp(ax_price.get_xticklabels(), visible=False)
         plt.tight_layout()
-        plt.savefig("candlestick_and_volume_log.png")
+        daily_path = None
+        if output_dir:
+            daily_filename = f"{resolved_ticker}_daily_log.png"
+            daily_path = os.path.join(output_dir, daily_filename)
+            plt.savefig(daily_path)
         plt.close()
 
         # -------- Weekly High, Low, Close & Volume (log, stacked) --------
@@ -200,7 +209,7 @@ class PriceFundamentals:
             )
         ax_price.set_yscale('log')
         ax_price.set_ylabel('Price ($, log scale)')
-        ax_price.set_title(f'{ticker}: Weekly High/Low/Close and Volume (Log Scales)')
+        ax_price.set_title(f'{resolved_ticker}: Weekly High/Low/Close and Volume (Log Scales)')
         ax_price.xaxis.set_major_locator(mdates.AutoDateLocator())
         ax_price.xaxis.set_major_formatter(mdates.DateFormatter('%Y-%m'))
 
@@ -229,7 +238,11 @@ class PriceFundamentals:
         fig.autofmt_xdate()
         plt.setp(ax_price.get_xticklabels(), visible=False)
         plt.tight_layout()
-        plt.savefig("candlestick_weekly_log.png")
+        weekly_path = None
+        if output_dir:
+            weekly_filename = f"{resolved_ticker}_weekly_log.png"
+            weekly_path = os.path.join(output_dir, weekly_filename)
+            plt.savefig(weekly_path)
         plt.close()
-        pass
+        return {"daily": daily_path, "weekly": weekly_path}
     

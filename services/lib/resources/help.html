@@ -67,10 +67,18 @@
 
     <div class="section">
       <h2>Reported EPS (quarterly)</h2>
-      <div class="panel table-wrap">
+      <div class="panel table-wrap eps-table-wrap">
         {{EPS_TABLE_HTML}}
       </div>
       <div class="hint">Tip: Ensure the EPS table includes columns like fiscalDateEnding, reportedEPS, quarter, year, pct_change.</div>
+    </div>
+
+    <div class="section">
+      <h2>Annual Reported EPS</h2>
+      <div class="panel table-wrap">
+        {{ANNUAL_EPS_TABLE_HTML}}
+      </div>
+      <div class="hint">Annual totals by calendar year, sorted with most recent years first.</div>
     </div>
 
     <div class="section">

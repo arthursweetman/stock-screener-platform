@@ -4,6 +4,8 @@ import matplotlib.pyplot as plt
 import datetime
 import yfinance as yf
 import os
+import logging
+import warnings
 import firebase_admin
 from firebase_admin import credentials, firestore
 from main import StockAnalyzer
@@ -15,9 +17,11 @@ import time
 from typing import Dict, List, Any, Optional
 from dataclasses import dataclass
 from logging_utils.logging_config import setup_logging, get_logger, log_performance, log_error_with_context
+from utils.price_fundamentals import PriceFundamentals
 
 # Initialize logger
 logger = setup_logging(log_level="INFO", log_file="logs/stock_analysis.log")
+logging.captureWarnings(True)
 
 
 @dataclass
@@ -294,7 +298,7 @@ class StockDataProcessor:
 class DataExporter:
     """Handles data export and file operations."""
     
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, run_dir: Optional[str] = None):
         """
         Initialize the data exporter.
         
@@ -302,6 +306,7 @@ class DataExporter:
             config: Configuration object
         """
         self.config = config
+        self.run_dir = run_dir
     
     def export_tickers_data(self, tickers: List[str], curr_date: datetime.datetime, 
                            data: Dict[str, Any], action: str = "buy") -> List[Dict[str, Any]]:
@@ -317,7 +322,9 @@ class DataExporter:
             List of dictionaries containing ticker data
         """
         output = []
-        out_dir = f"{self.config.output_dir}/{action}_tickers_{curr_date.strftime('%Y-%m-%d')}"
+        # Store results under the per-run directory
+        base_results_dir = os.path.join(self.run_dir or self.config.output_dir, "results")
+        out_dir = os.path.join(base_results_dir, f"{action}_tickers_{curr_date.strftime('%Y-%m-%d')}")
         out_subdir = f"{out_dir}/data"
         os.makedirs(out_dir, exist_ok=True)
         os.makedirs(out_subdir, exist_ok=True)
@@ -355,6 +362,19 @@ class DataExporter:
                 output.append(output_record)
                 # Copy analysis files
                 self._copy_analysis_files(ticker, out_subdir)
+                # If buy action, also render help report into the run directory
+                if action == "buy":
+                    try:
+                        self._render_help_report(
+                            ticker=ticker,
+                            curr_date=curr_date,
+                            price=price,
+                            today_price=today_price,
+                            sales_support=sales_support,
+                            data=data
+                        )
+                    except Exception as e:
+                        log_error_with_context(logger, e, "rendering help report", ticker)
             except Exception as e:
                 log_error_with_context(logger, e, f"exporting ticker data ({action})", ticker)
         # Save output files
@@ -413,6 +433,160 @@ class DataExporter:
         if output:
             pd.DataFrame(output).to_csv(f"{out_dir}/new_tickers.csv", index=False)
 
+    def _ensure_run_dirs(self) -> Dict[str, str]:
+        """Ensure the per-run directory and subdirectories exist; copy CSS."""
+        if not self.run_dir:
+            # Fallback to dated run dir under output_dir
+            ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            self.run_dir = os.path.join(self.config.output_dir, f"run_{ts}")
+        os.makedirs(self.run_dir, exist_ok=True)
+        charts_dir = os.path.join(self.run_dir, "charts")
+        os.makedirs(charts_dir, exist_ok=True)
+        help_dir = os.path.join(self.run_dir, "help_files")
+        os.makedirs(help_dir, exist_ok=True)
+        # Copy CSS once per run
+        css_src = os.path.join("lib", "resources", "help.css")
+        css_dst = os.path.join(help_dir, "help.css")
+        try:
+            if os.path.exists(css_src):
+                shutil.copy(css_src, css_dst)
+        except Exception as e:
+            log_error_with_context(logger, e, "copying help.css", css_src)
+        return {"charts_dir": charts_dir, "help_dir": help_dir, "css": css_dst}
+
+    def _render_help_report(self, ticker: str, curr_date: datetime.datetime, price: float, today_price: float, sales_support: Optional[bool], data: Dict[str, Any]) -> None:
+        """Render the HTML help report for a bought ticker into the run directory."""
+        dirs = self._ensure_run_dirs()
+        charts_dir = dirs["charts_dir"]
+        help_dir = dirs["help_dir"]
+
+        # Build RS metrics and sales metrics
+        rs_metrics = {}
+        try:
+            rs_metrics = data.get(ticker, {}).get("supplementary_metrics", {}).get("relative_strength", {}) or {}
+        except Exception:
+            rs_metrics = {}
+
+        sales_metrics = data.get(ticker, {}).get("sales_metrics", {}) if ticker in data else {}
+
+        # Generate charts for this ticker in the run's charts directory
+        try:
+            index_price_data = yf.Ticker("SPY").history(
+                start=datetime.datetime.today() - datetime.timedelta(days=365*7),
+                end=datetime.datetime.today()
+            )
+            pf = PriceFundamentals(index_price_data)
+            _,_,chart_paths,_ = pf.get_rs_and_volume_analysis(ticker, curr_date, span=365, output_dir=charts_dir)
+        except Exception as e:
+            chart_paths = {"daily": None, "weekly": None}
+            log_error_with_context(logger, e, "generating charts for help report", ticker)
+
+        # Load EPS table from saved analysis (sorted by fiscalDateEnding desc)
+        eps_table_html = "<div>No EPS data available.</div>"
+        annual_eps_table_html = "<div>No annual EPS available.</div>"
+        try:
+            eps_csv = os.path.join(self.config.analysis_dir, f"{ticker}_analysis.csv")
+            if os.path.exists(eps_csv):
+                eps_df = pd.read_csv(eps_csv)
+                # Ensure sorting by fiscalDateEnding desc if present
+                if "fiscalDateEnding" in eps_df.columns:
+                    try:
+                        eps_df["fiscalDateEnding"] = pd.to_datetime(eps_df["fiscalDateEnding"], errors="coerce")
+                        eps_df = eps_df.sort_values("fiscalDateEnding", ascending=False)
+                    except Exception:
+                        pass
+                cols = [c for c in ["fiscalDateEnding", "reportedEPS", "quarter", "year", "pct_change"] if c in eps_df.columns]
+                if cols:
+                    eps_table_html = pd.DataFrame(eps_df[cols]).to_html(index=False)
+                else:
+                    eps_table_html = eps_df.to_html(index=False)
+
+                # Build annual EPS by summing reportedEPS by year
+                if "year" in eps_df.columns and "reportedEPS" in eps_df.columns:
+                    try:
+                        annual = eps_df.dropna(subset=["year", "reportedEPS"]).groupby("year", as_index=False)["reportedEPS"].sum()
+                        annual = annual.sort_values("year", ascending=False)
+                        annual = annual.rename(columns={"reportedEPS": "annualReportedEPS"})
+                        annual_eps_table_html = annual.to_html(index=False)
+                    except Exception:
+                        pass
+        except Exception as e:
+            log_error_with_context(logger, e, "loading EPS analysis csv", ticker)
+
+        # Build RS table HTML
+        rs_table_html = "<div>No RS metrics.</div>"
+        try:
+            if rs_metrics:
+                rs_df = pd.DataFrame([rs_metrics])
+                rs_table_html = rs_df.to_html(index=False)
+        except Exception as e:
+            log_error_with_context(logger, e, "building RS table", ticker)
+
+        # Build sales table HTML
+        sales_table_html = "<div>No sales metrics.</div>"
+        try:
+            if sales_metrics:
+                # Convert list values to JSON strings for compact display
+                normalized = {}
+                for k, v in sales_metrics.items():
+                    if isinstance(v, list):
+                        try:
+                            normalized[k] = json.dumps(v)
+                        except Exception:
+                            normalized[k] = str(v)
+                    else:
+                        normalized[k] = v
+                sales_df = pd.DataFrame([normalized])
+                sales_table_html = sales_df.to_html(index=False)
+        except Exception as e:
+            log_error_with_context(logger, e, "building sales table", ticker)
+
+        # Prepare template placeholders
+        try:
+            template_path = os.path.join("lib", "resources", "help.html")
+            with open(template_path, "r", encoding="utf-8") as f:
+                template = f.read()
+        except Exception as e:
+            log_error_with_context(logger, e, "reading help.html template", ticker)
+            return
+
+        # Company name via yfinance (best-effort)
+        company_name = None
+        try:
+            yf_info = yf.Ticker(ticker).info
+            company_name = yf_info.get("longName") or yf_info.get("shortName") or ticker
+        except Exception:
+            company_name = ticker
+
+        # From help_files, charts is a sibling directory
+        daily_rel = os.path.join("..", "charts", os.path.basename(chart_paths.get("daily") or "")) if chart_paths.get("daily") else ""
+        weekly_rel = os.path.join("..", "charts", os.path.basename(chart_paths.get("weekly") or "")) if chart_paths.get("weekly") else ""
+        rs_score_val = rs_metrics.get("score") if isinstance(rs_metrics, dict) else None
+        help_html = template
+        help_html = help_html.replace("{{TICKER}}", ticker)
+        help_html = help_html.replace("{{COMPANY_NAME}}", str(company_name))
+        help_html = help_html.replace("{{REPORT_DATE}}", curr_date.strftime("%Y-%m-%d"))
+        help_html = help_html.replace("{{ACTION}}", "BUY")
+        help_html = help_html.replace("{{ENTRY_PRICE}}", f"{price:.2f}" if price is not None else "")
+        help_html = help_html.replace("{{CURRENT_PRICE}}", f"{today_price:.2f}" if today_price is not None else "")
+        help_html = help_html.replace("{{RS_SCORE}}", f"{rs_score_val}" if rs_score_val is not None else "")
+        help_html = help_html.replace("{{SALES_SUPPORT}}", "Yes" if sales_support else "No")
+        help_html = help_html.replace("{{DAILY_CHART_IMAGE}}", daily_rel)
+        help_html = help_html.replace("{{WEEKLY_CHART_IMAGE}}", weekly_rel)
+        help_html = help_html.replace("{{EPS_TABLE_HTML}}", eps_table_html)
+        help_html = help_html.replace("{{ANNUAL_EPS_TABLE_HTML}}", annual_eps_table_html)
+        help_html = help_html.replace("{{RS_TABLE_HTML}}", rs_table_html)
+        help_html = help_html.replace("{{SALES_TABLE_HTML}}", sales_table_html)
+
+        # Save HTML
+        out_name = f"{curr_date.strftime('%Y-%m-%d')}_{ticker}.html"
+        out_path = os.path.join(help_dir, out_name)
+        try:
+            with open(out_path, "w", encoding="utf-8") as f:
+                f.write(help_html)
+        except Exception as e:
+            log_error_with_context(logger, e, "writing help report html", out_path)
+
 
 class StockAnalysisSystem:
     """Main system class that orchestrates the entire analysis process."""
@@ -427,7 +601,10 @@ class StockAnalysisSystem:
         self.config = config
         self.firebase_manager = FirebaseManager(config)
         self.data_processor = StockDataProcessor(config)
-        self.data_exporter = DataExporter(config)
+        # Create a per-run directory using the time when the system starts
+        self.run_dir = os.path.join(self.config.output_dir, f"run_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}")
+        os.makedirs(self.run_dir, exist_ok=True)
+        self.data_exporter = DataExporter(config, run_dir=self.run_dir)
         self.db = self.firebase_manager.get_client()
     
     def update_firebase(self, curr_data: Dict[str, Any], curr_date: datetime.datetime) -> List[Dict[str, Any]]:
