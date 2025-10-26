@@ -4,6 +4,7 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 import os
+import logging
 
 class PriceFundamentals:
     """
@@ -12,7 +13,7 @@ class PriceFundamentals:
     
     def __init__(self, index_price_data: pd.DataFrame):
         self.index_price_data = index_price_data
-
+        self.logger = logging.getLogger('stock_analysis')
 
     def get_rs_and_volume_analysis(self, stock: str, curr_date: datetime.datetime, span:int=365, output_dir: str | None = None):
         """
@@ -28,12 +29,12 @@ class PriceFundamentals:
             start=curr_date - datetime.timedelta(days=span), 
             end=curr_date
         )
-        rs, rs_metrics = self._get_relative_strength(stock_data, curr_date)
+        rs_data, rs_metrics = self._get_relative_strength(stock_data, curr_date)
         if rs_metrics['score'] >= 80:
-            chart_images = self._get_volume_analysis(stock_data, stock, output_dir=output_dir)
+            chart_images = self._get_volume_analysis(stock_data, stock, rs_data, output_dir=output_dir)
         else:
             chart_images = None
-        return rs, rs_metrics, chart_images, stock_data
+        return rs_data, rs_metrics, chart_images, stock_data
         
     def _get_relative_strength(self, stock_data: pd.DataFrame, curr_date: datetime.datetime):
         """
@@ -46,7 +47,7 @@ class PriceFundamentals:
         """
         # Align by index and compute RS = stock / index (forward-fill index for holidays)
         idx_close = self.index_price_data['Close'].reindex(stock_data.index).ffill()
-        rs = (stock_data['Close'] / idx_close).dropna()
+        rs_data = (stock_data['Close'] / idx_close).dropna()
 
         # Helper: annualized alpha from log(RS) slope over a window (per-day x-axis)
         def annualized_alpha(series: pd.Series, days: int):
@@ -62,11 +63,11 @@ class PriceFundamentals:
                 return None
 
         rs_metrics = {
-            '2w': annualized_alpha(rs, 14),
-            '1m': annualized_alpha(rs, 30),
-            '3m': annualized_alpha(rs, 90),
-            '6m': annualized_alpha(rs, 180),
-            '1y': annualized_alpha(rs, 365),
+            '2w': annualized_alpha(rs_data, 14),
+            '1m': annualized_alpha(rs_data, 30),
+            '3m': annualized_alpha(rs_data, 90),
+            '6m': annualized_alpha(rs_data, 180),
+            '1y': annualized_alpha(rs_data, 365),
         }
 
         # Normalize each window's alpha: map -50%..+50% to 0..1, clamp
@@ -84,14 +85,15 @@ class PriceFundamentals:
         )
         rs_metrics['score'] = float(round(score * 100, 1))  # 0..100
 
-        return rs, rs_metrics
+        return rs_data, rs_metrics
     
-    def _get_volume_analysis(self, stock_data: pd.DataFrame, ticker: str, output_dir: str | None = None):
+    def _get_volume_analysis(self, stock_data: pd.DataFrame, ticker: str, rs_data: pd.Series, output_dir: str | None = None):
         """
-        Get the volume analysis of a stock.
+        Get the volume analysis of a stock, and plot RS line on daily & weekly charts.
 
         Args:
             stock_data: Stock data
+            rs_data: Relative strength series (aligned with stock_data, index = date)
         """
         import matplotlib.dates as mdates
         from matplotlib.gridspec import GridSpec
@@ -101,6 +103,10 @@ class PriceFundamentals:
         stock_data['prev_close'] = stock_data['Close'].shift(1)
         stock_data['up'] = stock_data['Close'] >= stock_data['prev_close']
         stock_data['90d_avg'] = stock_data['Volume'].rolling(window=90, min_periods=1).mean()
+        stock_data['rs'] = rs_data
+        stock_data['spy_close_adj'] = self.index_price_data.loc[stock_data.index, 'Close']
+        spy_price_adjustment = float(stock_data['Close'].iloc[-1] / stock_data['spy_close_adj'].iloc[-1])
+        stock_data['spy_close_adj'] = stock_data['spy_close_adj'] * spy_price_adjustment
 
         # Ensure output directory exists
         if output_dir:
@@ -117,10 +123,25 @@ class PriceFundamentals:
         trading_days = stock_data.index
         x_range = np.arange(len(trading_days))  # continuous integer range for trading days
 
-        fig = plt.figure(figsize=(14, 8))
+        fig = plt.figure(figsize=(18, 10), dpi=160)
         gs = GridSpec(4, 1, height_ratios=[3, 0, 0, 1], hspace=0.03)
         ax_price = fig.add_subplot(gs[:3, 0])
         ax_vol = fig.add_subplot(gs[3, 0], sharex=ax_price)
+        ax_rs = ax_price.twinx()
+
+        # Plot SPY daily close on a secondary y-axis
+        ax_price.plot(
+            x_range,
+            stock_data['spy_close_adj'],
+            color='black', linewidth=1, solid_capstyle="butt", zorder=2, alpha=0.75
+        )
+
+        # RS overlay on a secondary y-axis
+        ax_rs.plot(
+            x_range,
+            stock_data['rs'],
+            color='purple', linewidth=1, solid_capstyle="butt", zorder=2, alpha=0.5
+        )
 
         width = 0.6
         for i, (idx, row) in enumerate(stock_data.iterrows()):
@@ -141,6 +162,11 @@ class PriceFundamentals:
         ax_price.yaxis.tick_right()
         ax_price.yaxis.set_label_position("right")
         ax_price.grid(which='both', color="#E0E0E0", linestyle='-', linewidth=0.5, axis='y', zorder=0)
+        
+        ax_rs.set_ylabel('RS')
+        ax_rs.set_yscale('log')
+        ax_rs.yaxis.tick_left()
+        ax_rs.yaxis.set_label_position("left")
 
         # --- Volume chart below ---
         vols = stock_data['Volume']
@@ -184,17 +210,37 @@ class PriceFundamentals:
             'High': 'max',
             'Low': 'min',
             'Close': 'last',
-            'Volume': 'sum'
+            'Volume': 'sum',
+            'rs': 'last',
+            'spy_close_adj': 'last'
         })
 
         weekly['prev_close'] = weekly['Close'].shift(1)
         weekly['up'] = weekly['Close'] >= weekly['prev_close']
-        weekly['18w_avg'] = weekly['Volume'].rolling(window=18, min_periods=1).mean()
-
-        fig = plt.figure(figsize=(14, 8))
+        weekly['12w_avg'] = weekly['Volume'].rolling(window=12, min_periods=1).mean()
+        
+        # High resolution figure
+        fig = plt.figure(figsize=(18, 10), dpi=160)
         gs = GridSpec(4, 1, height_ratios=[3, 0, 0, 1], hspace=0.03)
         ax_price = fig.add_subplot(gs[:3, 0])
         ax_vol = fig.add_subplot(gs[3, 0], sharex=ax_price)
+        ax_rs = ax_price.twinx()
+
+        ax_price.plot(
+            weekly.index,
+            weekly['spy_close_adj'],
+            color='black', linewidth=1, solid_capstyle="butt", zorder=2, alpha=0.75
+        )
+        
+        ax_rs.plot(
+            weekly.index,
+            weekly['rs'],
+            color='purple', linewidth=1, solid_capstyle="butt", zorder=2, alpha=0.5
+        )
+        ax_rs.set_ylabel('RS')
+        ax_rs.set_yscale('log')
+        ax_rs.yaxis.tick_left()
+        ax_rs.yaxis.set_label_position("left")
 
         width = 3  # wider bar for weeks
         for idx, row in weekly.iterrows():
@@ -222,7 +268,7 @@ class PriceFundamentals:
         vols = weekly['Volume']
         bar_colors = ['green' if val else 'red' for val in weekly['up']]
         ax_vol.bar(weekly.index, vols, color=bar_colors, width=2.9, alpha=0.7, label='Volume', zorder=1)
-        ax_vol.plot(weekly.index, weekly['18w_avg'], color='blue', linewidth=2, label='18-Week Avg', zorder=2)
+        ax_vol.plot(weekly.index, weekly['12w_avg'], color='blue', linewidth=2, label='12-Week Avg', zorder=2)
         ax_vol.set_yscale('log')
         ax_vol.set_ylabel('Volume\n(log scale)')
         ax_vol.set_xlabel('Date')
@@ -278,7 +324,7 @@ class PriceFundamentals:
 
             weekly['prev_close'] = weekly['Close'].shift(1)
             weekly['up'] = weekly['Close'] >= weekly['prev_close']
-            weekly['18w_avg'] = weekly['Volume'].rolling(window=18, min_periods=1).mean()
+            weekly['12w_avg'] = weekly['Volume'].rolling(window=12, min_periods=1).mean()
 
             fig = plt.figure(figsize=(14, 8))
             gs = GridSpec(4, 1, height_ratios=[3, 0, 0, 1], hspace=0.03)
@@ -307,7 +353,7 @@ class PriceFundamentals:
             vols = weekly['Volume']
             bar_colors = ['green' if val else 'red' for val in weekly['up']]
             ax_vol.bar(weekly.index, vols, color=bar_colors, width=2.9, alpha=0.7, label='Volume', zorder=1)
-            ax_vol.plot(weekly.index, weekly['18w_avg'], color='blue', linewidth=2, label='18-Week Avg', zorder=2)
+            ax_vol.plot(weekly.index, weekly['12w_avg'], color='blue', linewidth=2, label='12-Week Avg', zorder=2)
             ax_vol.set_yscale('log')
             ax_vol.set_ylabel('Volume\n(log scale)')
             ax_vol.set_xlabel('Date')

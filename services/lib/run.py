@@ -472,7 +472,7 @@ class DataExporter:
         # Generate charts for this ticker and SPY in the run's charts directory
         try:
             index_price_data = yf.Ticker("SPY").history(
-                start=datetime.datetime.today() - datetime.timedelta(days=365*7),
+                start=datetime.datetime.today() - datetime.timedelta(days=365*8),
                 end=datetime.datetime.today()
             )
             pf = PriceFundamentals(index_price_data)

@@ -18,7 +18,7 @@ logger = setup_logging(log_level="INFO", log_file="logs/stock_analysis.log")
 logging.captureWarnings(True)
 
 index_price_data = yf.Ticker("SPY").history(
-    start=datetime.datetime.today() - datetime.timedelta(days=365*7), 
+    start=datetime.datetime.today() - datetime.timedelta(days=365*8), 
     end=datetime.datetime.today()
 )
 
