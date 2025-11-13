@@ -17,7 +17,9 @@ import time
 from typing import Dict, List, Any, Optional
 from dataclasses import dataclass
 from logging_utils.logging_config import setup_logging, get_logger, log_performance, log_error_with_context
-from utils.price_fundamentals import PriceFundamentals
+
+with open("conf/DEV/my_secrets.cfg", "r") as f:
+    secrets = json.load(f)
 
 # Initialize logger
 logger = setup_logging(log_level="INFO", log_file="logs/stock_analysis.log")
@@ -27,7 +29,7 @@ logging.captureWarnings(True)
 @dataclass
 class Config:
     """Configuration settings for the stock analysis system."""
-    start_date: datetime.datetime = datetime.datetime.strptime("2019-01-01", "%Y-%m-%d")
+    start_date: datetime.datetime = datetime.datetime.strptime("2025-10-01", "%Y-%m-%d")
     service_account_path: str = "conf/DEV/stonks-420620-27afe36c93eb.json"
     project_id: str = "stonks-420620"
     eps_dir: str = "lib/resources/alphavantage_output/EARNINGS/nasdaq"
@@ -35,6 +37,7 @@ class Config:
     balance_sheet_dir: str = "lib/resources/alphavantage_output/BALANCE_SHEET/nasdaq"
     analysis_dir: str = "lib/resources/other_data/analysis"
     output_dir: str = "analysis_output/outdata"
+    chart_service_url: str = secrets["CHART_SERVICE_URL"]
 
 
 class FirebaseManager:
@@ -457,7 +460,6 @@ class DataExporter:
     def _render_help_report(self, ticker: str, curr_date: datetime.datetime, price: float, today_price: float, sales_support: Optional[bool], data: Dict[str, Any]) -> None:
         """Render the HTML help report for a bought ticker into the run directory."""
         dirs = self._ensure_run_dirs()
-        charts_dir = dirs["charts_dir"]
         help_dir = dirs["help_dir"]
 
         # Build RS metrics and sales metrics
@@ -468,21 +470,6 @@ class DataExporter:
             rs_metrics = {}
 
         sales_metrics = data.get(ticker, {}).get("sales_metrics", {}) if ticker in data else {}
-
-        # Generate charts for this ticker and SPY in the run's charts directory
-        try:
-            index_price_data = yf.Ticker("SPY").history(
-                start=datetime.datetime.today() - datetime.timedelta(days=365*8),
-                end=datetime.datetime.today()
-            )
-            pf = PriceFundamentals(index_price_data)
-            _,_,chart_paths,_ = pf.get_rs_and_volume_analysis(ticker, curr_date, span=365, output_dir=charts_dir)
-            spy_weekly_path = pf.generate_spy_weekly_chart(curr_date=curr_date, span=365, output_dir=charts_dir)
-            if spy_weekly_path:
-                chart_paths["spy_weekly"] = spy_weekly_path
-        except Exception as e:
-            chart_paths = {"daily": None, "weekly": None}
-            log_error_with_context(logger, e, "generating charts for help report", ticker)
 
         # Load EPS table from saved analysis (sorted by fiscalDateEnding desc)
         eps_table_html = "<div>No EPS data available.</div>"
@@ -612,9 +599,8 @@ class DataExporter:
         except Exception:
             company_name = ticker
 
-        # From help_files, charts is a sibling directory
-        daily_rel = os.path.join("..", "charts", os.path.basename(chart_paths.get("daily") or "")) if chart_paths.get("daily") else ""
-        weekly_rel = os.path.join("..", "charts", os.path.basename(chart_paths.get("weekly") or "")) if chart_paths.get("weekly") else ""
+        # Live chart URL (required)
+        weekly_rel = ""
         rs_score_val = rs_metrics.get("score") if isinstance(rs_metrics, dict) else None
         help_html = template
         help_html = help_html.replace("{{TICKER}}", ticker)
@@ -625,10 +611,10 @@ class DataExporter:
         help_html = help_html.replace("{{CURRENT_PRICE}}", f"{today_price:.2f}" if today_price is not None else "")
         help_html = help_html.replace("{{RS_SCORE}}", f"{rs_score_val}" if rs_score_val is not None else "")
         help_html = help_html.replace("{{SALES_SUPPORT}}", "Yes" if sales_support else "No")
-        help_html = help_html.replace("{{DAILY_CHART_IMAGE}}", daily_rel)
+        # Use the live chart endpoint
+        weekly_rel = f"{self.config.chart_service_url}ticker={ticker}&period=5y&interval=1wk&exchange=nasdaq"
+
         help_html = help_html.replace("{{WEEKLY_CHART_IMAGE}}", weekly_rel)
-        spy_weekly_rel = os.path.join("..", "charts", os.path.basename(chart_paths.get("spy_weekly") or "")) if chart_paths.get("spy_weekly") else ""
-        help_html = help_html.replace("{{SPY_WEEKLY_CHART_IMAGE}}", spy_weekly_rel)
         help_html = help_html.replace("{{EPS_TABLE_HTML}}", eps_table_html)
         help_html = help_html.replace("{{ANNUAL_EPS_TABLE_HTML}}", annual_eps_table_html)
         help_html = help_html.replace("{{EPS_SALES_TABLE_HTML}}", eps_sales_table_html)
@@ -775,7 +761,7 @@ class StockAnalysisSystem:
                 log_error_with_context(logger, e, "historical analysis", f"date {curr_date.strftime('%Y-%m-%d')}")
             
             # Move to next month
-            curr_date += datetime.timedelta(days=30)
+            curr_date += datetime.timedelta(days=7)
         
         end_time = time.time()
         log_performance(logger, "historical analysis", start_time, end_time, 

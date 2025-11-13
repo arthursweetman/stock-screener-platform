@@ -13,9 +13,11 @@ yfinance = "*"
 matplotlib = "*"
 google-cloud-firestore = "*"
 firebase-admin = "*"
+mplfinance = "*"
 
 [dev-packages]
 tqdm = "*"
+flask = "*"
 
 [requires]
 python_version = "3.12"

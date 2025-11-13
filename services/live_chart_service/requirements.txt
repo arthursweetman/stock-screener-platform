@@ -1,0 +1,7 @@
+Flask
+gunicorn
+yfinance
+pandas
+matplotlib
+mplfinance
+google-cloud-storage
