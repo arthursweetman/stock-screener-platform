@@ -44,6 +44,7 @@ def chart():
     period = request.args.get("period", "2y")
     interval = request.args.get("interval", "1wk")
     exchange = request.args.get("exchange", "nasdaq")
+    show_eps = request.args.get("eps", "1") == "1"
 
     # Helper function to give the stock chart a HLC appearance rather than a OHLC appearance
     def hlc(data):
@@ -69,37 +70,35 @@ def chart():
     # Calculate RS relative to SPY
     rs = data / spy
 
-    # Get EPS data
-    try:
-        eps = _read_eps_from_gcs(ticker=ticker, exchange=exchange)
-    except FileNotFoundError:
-        # Proceed without EPS overlay if not available
-        eps = pd.DataFrame(columns=["reportedEPS"])
-    except Exception as e:
-        return (f"EPS load error: {e}", 500)
+    # Optionally get EPS data and merge
+    if show_eps:
+        try:
+            eps = _read_eps_from_gcs(ticker=ticker, exchange=exchange)
+        except FileNotFoundError:
+            # Proceed without EPS overlay if not available
+            eps = pd.DataFrame(columns=["reportedEPS"])
+        except Exception as e:
+            return (f"EPS load error: {e}", 500)
 
-    # Align EPS data to the data index for merging
-    d = pd.to_datetime(eps.index).isocalendar()
-    eps['key'] = d.year.astype(str) + d.week.astype(str) 
+        d = pd.to_datetime(eps.index).isocalendar()
+        eps['key'] = d.year.astype(str) + d.week.astype(str) 
 
-    d = data.index.isocalendar()
-    data['key'] = d.year.astype(str) + d.week.astype(str) 
+        d = data.index.isocalendar()
+        data['key'] = d.year.astype(str) + d.week.astype(str) 
 
-    # Merge EPS data to the data index
-    data = data.merge(eps, how="left", on="key").set_axis(data.index).drop("key", axis=1)
-    # Multiply EPS by 20 to see results with the stock price in the chart
-    data['reportedEPS'] = data['reportedEPS']*20
-    # Interpolate EPS data to fill in missing values on the chart (interpolate on a log scale so it shows up correctly on the chart)
-    data['eps_interpolated'] = np.exp(np.log(data['reportedEPS']).interpolate())
+        data = data.merge(eps, how="left", on="key").set_axis(data.index).drop("key", axis=1)
+        data['reportedEPS'] = data['reportedEPS']*20
+        data['eps_interpolated'] = np.exp(np.log(data['reportedEPS']).interpolate())
     
     # Add addplots to the chart
     adps = [
         mpf.make_addplot(spy, panel=0, type="ohlc", yscale="log", mav=10),
         mpf.make_addplot(rs, panel=1, type="ohlc"),
-        mpf.make_addplot(data['reportedEPS'], type="scatter", panel=2, color="gray", yscale="log", secondary_y=False),
-        mpf.make_addplot(data['eps_interpolated'], type="line", panel=2, color="gray", yscale="log", secondary_y=False),
         mpf.make_addplot(data['vol_mav10'], panel=3),
     ]
+    if show_eps and 'eps_interpolated' in data.columns:
+        adps.append(mpf.make_addplot(data['reportedEPS'], type="scatter", panel=2, color="gray", yscale="log", secondary_y=False))
+        adps.append(mpf.make_addplot(data['eps_interpolated'], type="line", panel=2, color="gray", yscale="log", secondary_y=False))
     # Plot the chart
     fig, _ = mpf.plot(data, type="ohlc", mav=10, volume=True, addplot=adps, 
         main_panel=2,

@@ -51,10 +51,38 @@
 
     <div class="section">
       <h2>Price chart</h2>
+      <div class="panel" style="margin-bottom: 12px;">
+        <div class="controls">
+          <div class="control-group" style="margin-bottom: 8px;">
+            <div class="label" style="font-weight:600;margin-bottom:4px;">Period</div>
+            <div class="btn-group">
+              <button type="button" class="btn period" data-period="5y">5y</button>
+              <button type="button" class="btn period" data-period="3y">3y</button>
+              <button type="button" class="btn period" data-period="2y">2y</button>
+              <button type="button" class="btn period" data-period="1y">1y</button>
+              <button type="button" class="btn period" data-period="6mo">6mo</button>
+            </div>
+          </div>
+          <div class="control-group">
+            <div class="label" style="font-weight:600;margin-bottom:4px;">Interval</div>
+            <div class="btn-group">
+              <button type="button" class="btn interval" data-interval="1mo">1mo</button>
+              <button type="button" class="btn interval" data-interval="1wk">1wk</button>
+              <button type="button" class="btn interval" data-interval="1d">1d</button>
+            </div>
+          </div>
+          <div class="control-group" style="margin-top: 8px;">
+            <div class="label" style="font-weight:600;margin-bottom:4px;">Overlays</div>
+            <div class="btn-group">
+              <button type="button" class="btn eps" data-eps="1">Earnings</button>
+            </div>
+          </div>
+        </div>
+      </div>
       <div class="panel">
         <div class="charts">
           <figure>
-            <img src="{{WEEKLY_CHART_IMAGE}}" alt="{{TICKER}} - Live chart" />
+            <img id="live-chart" src="{{WEEKLY_CHART_IMAGE}}" alt="{{TICKER}} - Live chart" />
             <figcaption>Live combined price + EPS</figcaption>
           </figure>
         </div>
@@ -97,6 +125,79 @@
       Generated for {{TICKER}} on {{REPORT_DATE}} • Attachments embedded above
     </div>
   </div>
+  <script>
+    (function () {
+      function setActive(groupSelector, valueAttr, value) {
+        document.querySelectorAll(groupSelector).forEach(function (btn) {
+          var isActive = btn.getAttribute(valueAttr) === value;
+          btn.classList.toggle('active', isActive);
+        });
+      }
+
+      function updateImageParam(img, key, value) {
+        try {
+          var u = new URL(img.src, window.location.href);
+          u.searchParams.set(key, value);
+          img.src = u.toString();
+        } catch (e) {
+          // Fallback: simple regex replace if URL constructor fails
+          var re = new RegExp('([?&])' + key + '=[^&]*');
+          if (re.test(img.src)) {
+            img.src = img.src.replace(re, '$1' + key + '=' + encodeURIComponent(value));
+          } else {
+            img.src += (img.src.indexOf('?') === -1 ? '?' : '&') + key + '=' + encodeURIComponent(value);
+          }
+        }
+      }
+
+      function init() {
+        var img = document.getElementById('live-chart');
+        if (!img) return;
+        var currentPeriod = '2y';
+        var currentInterval = '1wk';
+        var currentEPS = '1';
+        try {
+          var u = new URL(img.src, window.location.href);
+          currentPeriod = u.searchParams.get('period') || currentPeriod;
+          currentInterval = u.searchParams.get('interval') || currentInterval;
+          currentEPS = u.searchParams.get('eps') || currentEPS;
+        } catch (e) {}
+
+        setActive('.btn.period', 'data-period', currentPeriod);
+        setActive('.btn.interval', 'data-interval', currentInterval);
+        if (currentEPS === '1' || currentEPS === 'true') {
+          document.querySelectorAll('.btn.eps').forEach(function (btn) { btn.classList.add('active'); });
+        }
+
+        document.querySelectorAll('.btn.period').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var val = btn.getAttribute('data-period');
+            setActive('.btn.period', 'data-period', val);
+            updateImageParam(img, 'period', val);
+          });
+        });
+        document.querySelectorAll('.btn.interval').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var val = btn.getAttribute('data-interval');
+            setActive('.btn.interval', 'data-interval', val);
+            updateImageParam(img, 'interval', val);
+          });
+        });
+        document.querySelectorAll('.btn.eps').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var isActive = btn.classList.toggle('active');
+            updateImageParam(img, 'eps', isActive ? '1' : '0');
+          });
+        });
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+  </script>
 </body>
 </html>
 

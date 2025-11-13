@@ -612,7 +612,7 @@ class DataExporter:
         help_html = help_html.replace("{{RS_SCORE}}", f"{rs_score_val}" if rs_score_val is not None else "")
         help_html = help_html.replace("{{SALES_SUPPORT}}", "Yes" if sales_support else "No")
         # Use the live chart endpoint
-        weekly_rel = f"{self.config.chart_service_url}ticker={ticker}&period=5y&interval=1wk&exchange=nasdaq"
+        weekly_rel = f"{self.config.chart_service_url}ticker={ticker}&period=2y&interval=1wk&exchange=nasdaq"
 
         help_html = help_html.replace("{{WEEKLY_CHART_IMAGE}}", weekly_rel)
         help_html = help_html.replace("{{EPS_TABLE_HTML}}", eps_table_html)
