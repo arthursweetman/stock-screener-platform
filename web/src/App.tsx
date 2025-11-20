@@ -9,6 +9,9 @@ function App() {
   const [imgSrc, setImgSrc] = useState<string | null>(null)
   const [imgLoading, setImgLoading] = useState(false)
   const [ticker, setTicker] = useState<string>('')
+  const [period, setPeriod] = useState<string>('1y')
+  const [interval, setInterval] = useState<string>('1d')
+  const [showEPS, setShowEPS] = useState<boolean>(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -42,6 +45,9 @@ function App() {
     const url = new URL(secrets.chart_service_url)
     const t = ticker.trim()
     if (t) url.searchParams.set('ticker', t)
+    url.searchParams.set('period', period)
+    url.searchParams.set('interval', interval)
+    url.searchParams.set('eps', showEPS ? '1' : '0')
     url.searchParams.set('_', Date.now().toString())
     setImgLoading(true)
     setImgSrc(url.toString())
@@ -66,6 +72,54 @@ function App() {
             maxLength={16}
             aria-label="Ticker"
           />
+        </div>
+        <div className="mx-auto mb-3 flex max-w-xl flex-wrap items-center justify-center gap-2">
+          <span className="text-sm text-gray-700">Period</span>
+          {['5y', '4y', '3y', '2y', '1y', '6mo'].map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => setPeriod(p)}
+              className={`rounded border px-3 py-1 text-sm ${
+                period === p
+                  ? 'border-blue-600 bg-blue-600 text-white'
+                  : 'bg-white text-gray-700 hover:bg-gray-50'
+              }`}
+              aria-pressed={period === p}
+            >
+              {p}
+            </button>
+          ))}
+        </div>
+        <div className="mx-auto mb-4 flex max-w-xl flex-wrap items-center justify-center gap-2">
+          <span className="text-sm text-gray-700">Interval</span>
+          {['1mo', '1wk', '1d'].map((i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => setInterval(i)}
+              className={`rounded border px-3 py-1 text-sm ${
+                interval === i
+                  ? 'border-blue-600 bg-blue-600 text-white'
+                  : 'bg-white text-gray-700 hover:bg-gray-50'
+              }`}
+              aria-pressed={interval === i}
+            >
+              {i}
+            </button>
+          ))}
+          <span className="ml-4 text-sm text-gray-700">Show EPS</span>
+          <button
+            type="button"
+            onClick={() => setShowEPS((v) => !v)}
+            className={`rounded border px-3 py-1 text-sm ${
+              showEPS ? 'border-blue-600 bg-blue-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'
+            }`}
+            aria-pressed={showEPS}
+            aria-label="Toggle EPS overlay"
+          >
+            {showEPS ? 'On' : 'Off'}
+          </button>
         </div>
         <button
           onClick={fetchChart}
