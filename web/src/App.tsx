@@ -1,52 +1,83 @@
-import { Link, NavLink, Route, Routes } from 'react-router-dom'
-import { Dashboard } from './pages/Dashboard'
-import { ApiExplorer } from './pages/ApiExplorer'
-import { StorageManager } from './pages/StorageManager'
+import { useEffect, useState } from 'react'
+
+type Secrets = {
+  chart_service_url?: string
+}
 
 function App() {
+  const [secrets, setSecrets] = useState<Secrets | null>(null)
+  const [imgSrc, setImgSrc] = useState<string | null>(null)
+  const [imgLoading, setImgLoading] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadSecrets() {
+      try {
+        const res = await fetch('/secrets.cfg', { cache: 'no-store' })
+        if (!res.ok) throw new Error(`Failed to load secrets.cfg (${res.status})`)
+        const json = (await res.json()) as Secrets
+        if (!cancelled) setSecrets(json)
+      } catch (e: any) {
+        if (!cancelled) setError(e?.message ?? 'Failed to load configuration')
+      }
+    }
+    loadSecrets()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  async function fetchChart() {
+    if (!secrets?.chart_service_url) {
+      setError('chart_service_url is missing in secrets.cfg')
+      return
+    }
+    setLoading(true)
+    setError(null)
+    setImgSrc(null)
+    // Use <img src> to avoid CORS fetch restrictions; add cache-buster
+    const url = new URL(secrets.chart_service_url)
+    url.searchParams.set('_', Date.now().toString())
+    setImgLoading(true)
+    setImgSrc(url.toString())
+  }
+
   return (
-    <div className="min-h-full bg-gray-50 text-gray-900">
-      <header className="border-b bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
-          <Link to="/" className="text-lg font-semibold">
-            Stonks Web
-          </Link>
-          <nav className="flex items-center gap-6">
-            <NavLink
-              to="/"
-              end
-              className={({ isActive }) =>
-                `text-sm ${isActive ? 'text-blue-600' : 'text-gray-600 hover:text-gray-900'}`
-              }
-            >
-              Dashboard
-            </NavLink>
-            <NavLink
-              to="/api"
-              className={({ isActive }) =>
-                `text-sm ${isActive ? 'text-blue-600' : 'text-gray-600 hover:text-gray-900'}`
-              }
-            >
-              API Explorer
-            </NavLink>
-            <NavLink
-              to="/storage"
-              className={({ isActive }) =>
-                `text-sm ${isActive ? 'text-blue-600' : 'text-gray-600 hover:text-gray-900'}`
-              }
-            >
-              Storage
-            </NavLink>
-          </nav>
-        </div>
-      </header>
-      <main className="mx-auto max-w-6xl px-4 py-6">
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/api" element={<ApiExplorer />} />
-          <Route path="/storage" element={<StorageManager />} />
-        </Routes>
-      </main>
+    <div className="flex min-h-screen flex-col items-center justify-center bg-gray-50 p-6 text-gray-900">
+      <div className="w-full max-w-xl text-center">
+        <h1 className="mb-6 text-2xl font-semibold">Chart Preview</h1>
+        <button
+          onClick={fetchChart}
+          disabled={loading || !secrets}
+          className="rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50"
+        >
+          {loading || imgLoading ? 'Loading…' : 'Load Chart'}
+        </button>
+        {error && <div className="mt-4 text-sm text-red-600">{error}</div>}
+        {imgSrc && (
+          <div className="mt-6">
+            <img
+              src={imgSrc}
+              alt="Chart"
+              onLoad={() => {
+                setImgLoading(false)
+                setLoading(false)
+              }}
+              onError={() => {
+                setImgLoading(false)
+                setLoading(false)
+                setError('Failed to load chart image')
+              }}
+              className="mx-auto max-h-[70vh] w-auto rounded border bg-white shadow"
+            />
+          </div>
+        )}
+        {!secrets && !error && (
+          <div className="mt-4 text-sm text-gray-600">Loading configuration…</div>
+        )}
+      </div>
     </div>
   )
 }
