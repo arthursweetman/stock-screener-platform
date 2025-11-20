@@ -8,6 +8,7 @@ function App() {
   const [secrets, setSecrets] = useState<Secrets | null>(null)
   const [imgSrc, setImgSrc] = useState<string | null>(null)
   const [imgLoading, setImgLoading] = useState(false)
+  const [ticker, setTicker] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -39,6 +40,8 @@ function App() {
     setImgSrc(null)
     // Use <img src> to avoid CORS fetch restrictions; add cache-buster
     const url = new URL(secrets.chart_service_url)
+    const t = ticker.trim()
+    if (t) url.searchParams.set('ticker', t)
     url.searchParams.set('_', Date.now().toString())
     setImgLoading(true)
     setImgSrc(url.toString())
@@ -48,6 +51,22 @@ function App() {
     <div className="flex min-h-screen flex-col items-center justify-center bg-gray-50 p-6 text-gray-900">
       <div className="w-full max-w-xl text-center">
         <h1 className="mb-6 text-2xl font-semibold">Chart Preview</h1>
+        <div className="mx-auto mb-4 flex max-w-md items-center justify-center gap-3">
+          <label htmlFor="ticker" className="text-sm text-gray-700">
+            Ticker
+          </label>
+          <input
+            id="ticker"
+            type="text"
+            inputMode="text"
+            placeholder="AAPL"
+            value={ticker}
+            onChange={(e) => setTicker(e.target.value.toUpperCase())}
+            className="uppercase rounded border px-3 py-2 text-center"
+            maxLength={16}
+            aria-label="Ticker"
+          />
+        </div>
         <button
           onClick={fetchChart}
           disabled={loading || !secrets}
