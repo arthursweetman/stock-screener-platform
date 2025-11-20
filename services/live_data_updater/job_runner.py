@@ -3,7 +3,7 @@ import sys
 import json
 import traceback
 
-from app import entry  # Uses the existing entry() to run the update logic
+from app import entry  # Batch entrypoint (no Flask)
 
 
 def main() -> int:

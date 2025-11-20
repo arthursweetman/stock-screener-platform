@@ -3,15 +3,10 @@ import io
 from typing import Tuple, Dict, Optional
 
 import pandas as pd
-from flask import Flask, jsonify, request
 from google.cloud import storage
 import yfinance as yf
-import traceback
 import requests
-import time
 
-
-app = Flask(__name__)
 yf.enable_debug_mode()
 
 
@@ -36,16 +31,6 @@ def _write_csv_to_gcs(df: pd.DataFrame, bucket_name: str, blob_path: str) -> str
 	csv_bytes = df.to_csv(index=True).encode("utf-8")
 	blob.upload_from_string(csv_bytes, content_type="text/csv")
 	return f"gs://{bucket_name}/{blob_path}"
-
-
-def _include_traceback() -> bool:
-	return os.getenv("INCLUDE_TRACEBACK", "").lower() in ("1", "true", "yes", "y")
-
-
-def _format_error_response(exc: Exception) -> Dict[str, str]:
-	if _include_traceback():
-		return {"status": "error", "error": str(exc), "traceback": traceback.format_exc()}
-	return {"status": "error", "error": str(exc)}
 
 
 def get_tickers():
@@ -158,57 +143,29 @@ def write_data_for_ticker(
 	return result
 
 
-def entry():
-	"""Entry function exposed to '/run'."""
-	tickers = get_tickers()
-	for ticker, exchange in tickers:
-		result, status_code = update_ticker(ticker, exchange)
-		if status_code != 200:
-			return result, status_code
-		time.sleep(0.1)
-	return jsonify({"status": "success"}), 200
-
-
-
-@app.route("/healthz", methods=["GET"])
-def healthz():
-	return jsonify({"status": "ok"}), 200
-
-
-@app.route("/", methods=["GET"])
-def root():
-	return jsonify({"service": "live-data-updater", "endpoints": ["/healthz", "/run", "/run_test_ticker"]}), 200
-
-
-@app.route("/run", methods=["POST", "GET"])
-def trigger_run():
-	# Call the user-implemented entry function; currently a stub.
-	result, status_code = entry()
-	return result, status_code
-
-@app.route("/run_test_ticker", methods=["POST", "GET"])
-def run_test_ticker():
-	ticker = request.args.get("ticker")
-	exchange = request.args.get("exchange")
-	if ticker is None or exchange is None:
-		return jsonify({"status": "error", "error": "Missing ticker or exchange"}), 400
-	return update_ticker(ticker, exchange)
-
-def update_ticker(ticker: str, exchange: str):
+def update_ticker(ticker: str, exchange: str) -> Dict[str, str]:
 	try:
 		earnings_df, balance_sheet_df, income_statement_df = get_data_for_ticker(ticker, exchange)
 		yf_earnings_df = get_yf_data_for_ticker(ticker)
-		if yf_earnings_df.empty: # If no earnings data is found, skip the ticker
-			return jsonify({"status": "no_earnings_data", "ticker": ticker, "exchange": exchange}), 200
+		if yf_earnings_df.empty:  # If no earnings data is found, skip the ticker
+			return {"status": "ok - no_earnings_data", "ticker": ticker, "exchange": exchange}
 		updated_earnings_df = merge_earnings(earnings_df, yf_earnings_df)
 		write_data_for_ticker(ticker, earnings_df=updated_earnings_df, exchange=exchange)
-		return jsonify({"status": "success"}), 200
+		return {"status": "success", "ticker": ticker, "exchange": exchange}
 	except Exception as e:
-		return jsonify(_format_error_response(e).update({"ticker": ticker, "exchange": exchange})), 500
+		return {"status": "error", "error": str(e), "ticker": ticker, "exchange": exchange}
+
+
+def entry() -> Dict[str, list]:
+	"""Batch entry point for Cloud Run Jobs."""
+	tickers = get_tickers()
+	results: list[Dict[str, str]] = []
+	for ticker, exchange in tickers:
+		results.append(update_ticker(ticker, exchange))
+	return {"updated": results}
 
 
 if __name__ == "__main__":
-	# Local development entrypoint
-	port = int(os.getenv("PORT", "8080"))
-	app.run(host="0.0.0.0", port=port)
+	# Local execution: run once
+	print(entry())
 
