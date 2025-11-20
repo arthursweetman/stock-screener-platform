@@ -6,8 +6,10 @@ import pandas as pd
 from google.cloud import storage
 import yfinance as yf
 import requests
+import logging
 
-yf.enable_debug_mode()
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 
 def _read_csv_from_gcs(bucket_name: str, blob_path: str) -> pd.DataFrame:
@@ -159,13 +161,19 @@ def update_ticker(ticker: str, exchange: str) -> Dict[str, str]:
 def entry() -> Dict[str, list]:
 	"""Batch entry point for Cloud Run Jobs."""
 	tickers = get_tickers()
+	n = len(tickers)
+	logger.info(f"Updating {n} tickers...")
 	results: list[Dict[str, str]] = []
+	i = 0
 	for ticker, exchange in tickers:
 		results.append(update_ticker(ticker, exchange))
+		i += 1
+		if i % 100 == 0:
+			logger.info(f"Updated {i} of {n} tickers...")
 	return {"updated": results}
 
 
 if __name__ == "__main__":
 	# Local execution: run once
-	print(entry())
+	logger.info(entry())
 
