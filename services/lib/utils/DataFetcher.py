@@ -1,39 +1,37 @@
 import time
 import requests
 import pandas as pd
-from my_secrets import ALPHA_VANTAGE_PREMIUM_API_KEY
+import json
 import numpy as np
 import tqdm
 import os
 
+with open("conf/DEV/my_secrets.cfg", "r") as f:
+    secrets = json.load(f)
+    ALPHA_VANTAGE_PREMIUM_API_KEY = secrets["ALPHA_VANTAGE_PREMIUM_API_KEY"]
+
 
 class DataFetcher():
-    def __init__(self, nasdaq=None, nyse=None):
-        # self.nasdaq = nasdaq
-        # self.nyse = nyse
-        # self.out_dir = "alphavantage_output/eps/nasdaq"
-        # self.get_all_exchange_eps_data(nasdaq)
-        # self.get_all_exchange_eps_data(nyse)
-        pass
+    def __init__(self, exchange: str):
+        self.exchange = exchange
+        self.tickers = self._get_tickers()
 
-    def get_all_exchange_eps_data(self, exchange, exchange_name="UNK"):
-        """
-        Get all the eps data for all the tickers in the exchange
-        Save the data to a csv file in the alphavantage_output/EARNINGS/{exchange} directory
-        If the data is empty, save the ticker to the empty_tickers.txt file
-        If the data is not empty, save the data to the csv file
 
-        Parameters:
-            exchange: list of tickers
-            exchange_name: name of the exchange
+    def _get_tickers(self):
+        """Return the tickers to update."""
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.4896.75 Safari/537.36',
+            'Accept': 'application/json'
+        }
+        ticker_url = f"https://api.nasdaq.com/api/screener/stocks?exchange={self.exchange}&download=true"
+        response = requests.get(ticker_url, headers=headers)
+        data = response.json()
+        rows = data['data']['rows']
+        tickers = [row['symbol'] for row in rows]
+        return tickers
 
-        Returns:
-            None
-        """
-        for ticker in tqdm.tqdm(exchange):
-            self.get_alphavantage_data(ticker, "EARNINGS", exchange_name)
 
-    def get_all_exchange_data(self, exchange, function, exchange_name="UNK"):
+    def get_all_exchange_data(self, function):
         """
         Get all the sales data for all the tickers in the exchange
         Save the data to a csv file in the alphavantage_output/INCOME_STATEMENT/{exchange} directory
@@ -41,15 +39,13 @@ class DataFetcher():
         If the data is not empty, save the data to the csv file
 
         Parameters:
-            exchange: list of tickers
             function: function to call for alphavantage api (EARNINGS, INCOME_STATEMENT, BALANCE_SHEET)
-            exchange_name: name of the exchange
 
         Returns:
             None
         """
-        for ticker in tqdm.tqdm(exchange):
-            self.get_alphavantage_data(ticker, function, exchange_name)
+        for ticker in tqdm.tqdm(self.tickers):
+            self.get_ticker_data(ticker, function)
 
 
     def write_to_txt_file(self, file_name, ticker, error_message=None):
@@ -60,8 +56,9 @@ class DataFetcher():
             with open(file_name, "a") as f:
                 f.write(f"{ticker}\n")
 
-    def get_alphavantage_data(self, ticker, function, exchange_name="UNK"):
-        self.out_dir = f"alphavantage_output/{function}/{exchange_name}"
+
+    def get_ticker_data(self, ticker, function):
+        self.out_dir = f"lib/resources/alphavantage_output/{function}/{self.exchange}"
         if not os.path.exists(self.out_dir):
             os.makedirs(self.out_dir)
         try:
@@ -75,7 +72,7 @@ class DataFetcher():
                 else:
                     print(data['Error Message'])
                     time.sleep(5)
-                    self.get_alphavantage_data(ticker, function, exchange_name)
+                    self.get_ticker_data(ticker, function)
             else:
                 if len(data) > 0:
                     if function=="EARNINGS":
@@ -93,15 +90,13 @@ class DataFetcher():
         except Exception as e:
             print(f"ERROR: {e}")
             time.sleep(5)
-            self.get_alphavantage_data(ticker, function, exchange_name)
+            self.get_ticker_data(ticker, function)
 
 
 if __name__=="__main__":
-    # ticker="GTLB"
-    # DataFetcher().get_alphavantage_data(ticker, function="INCOME_STATEMENT").to_csv(f"{ticker}_sales.csv")
-    nasdaq = pd.read_csv("tickers/nasdaq-listed-symbols.csv")
-    # # Filter out ETFs and 5-length symbols
-    nasdaq = nasdaq.loc[(nasdaq['ETF']=="N") & (nasdaq['Symbol'].str.len()<=4), 'Symbol']
-    # # nasdaq = nasdaq.iloc[np.where(nasdaq=="SKK")[0][0]:]
-    datafetch = DataFetcher()
-    datafetch.get_all_exchange_data(nasdaq, function="BALANCE_SHEET", exchange_name="nasdaq")
+    exchange = "nyse"
+    fns = ["EARNINGS", "INCOME_STATEMENT", "BALANCE_SHEET"]
+    datafetch = DataFetcher(exchange)
+    for fn in fns:
+        print(f"Getting {fn} data for {exchange}")
+        datafetch.get_all_exchange_data(fn)
