@@ -594,6 +594,7 @@ def analyze_stock(ticker: str, eps_data: pd.DataFrame, sales_data: pd.DataFrame,
 
 if __name__ == "__main__":
     # Example usage
+    # TODO: Update this so that is uses both exchanges and not just nasdaq
     eps_dir = "alphavantage_output/EARNINGS/nasdaq"
     balance_sheet_dir = "alphavantage_output/BALANCE_SHEET/nasdaq"
     sales_dir = "alphavantage_output/INCOME_STATEMENT/nasdaq"

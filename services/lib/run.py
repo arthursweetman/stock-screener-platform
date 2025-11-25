@@ -14,7 +14,7 @@ import tqdm
 import json
 import shutil
 import time
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Tuple
 from dataclasses import dataclass
 from logging_utils.logging_config import setup_logging, get_logger, log_performance, log_error_with_context
 
@@ -32,9 +32,10 @@ class Config:
     start_date: datetime.datetime = datetime.datetime.strptime("2025-10-01", "%Y-%m-%d")
     service_account_path: str = "conf/DEV/stonks-420620-27afe36c93eb.json"
     project_id: str = "stonks-420620"
-    eps_dir: str = "lib/resources/alphavantage_output/EARNINGS/nasdaq"
-    sales_dir: str = "lib/resources/alphavantage_output/INCOME_STATEMENT/nasdaq"
-    balance_sheet_dir: str = "lib/resources/alphavantage_output/BALANCE_SHEET/nasdaq"
+    eps_dir: str = "lib/resources/input_data/EARNINGS"
+    sales_dir: str = "lib/resources/input_data/INCOME_STATEMENT"
+    balance_sheet_dir: str = "lib/resources/input_data/BALANCE_SHEET"
+    exchanges = ["nasdaq", "nyse"]
     analysis_dir: str = "lib/resources/other_data/analysis"
     output_dir: str = "analysis_output/outdata"
     chart_service_url: str = secrets["CHART_SERVICE_URL"]
@@ -173,36 +174,48 @@ class StockDataProcessor:
         """
         self.config = config
     
-    def get_tickers(self) -> List[str]:
+    def get_tickers(self) -> List[Tuple[str, str]]:
         """Get list of available tickers from EPS directory."""
+        tickers_and_exchanges = list()
         try:
-            return [t.split(".")[0] for t in os.listdir(self.config.eps_dir) 
-                   if t.split(".")[-1] == "csv"]
+            for exchange in self.config.exchanges:
+                eps_dir = os.path.join(self.config.eps_dir, exchange)
+                for filename in os.listdir(eps_dir):
+                    if filename.lower().endswith(".csv"):
+                        tickers_and_exchanges.append((filename.split(".")[0], exchange))
+            # Remove duplicates and also make note of duplicates in the logs
+            tickers = pd.Series([t[0] for t in tickers_and_exchanges])
+            duplicates = tickers[tickers.duplicated()]
+            for d in duplicates:
+                logger.info(f"Duplicate ticker: {d} - Found {d} in the NASDAQ and NYSE directories")
         except FileNotFoundError:
             logger.error(f"EPS directory not found: {self.config.eps_dir}")
             return []
+        return tickers_and_exchanges
     
-    def load_stock_data(self, ticker: str, curr_date: datetime.datetime) -> Optional[Dict[str, pd.DataFrame]]:
+    def load_stock_data(self, ticker: str, exchange: str, curr_date: datetime.datetime) -> Optional[Dict[str, pd.DataFrame]]:
         """
         Load EPS and sales data for a ticker.
         
         Args:
             ticker: Stock ticker symbol
+            exchange: Stock exchange
             curr_date: Current analysis date
             
         Returns:
             Dictionary containing EPS and sales DataFrames, or None if data unavailable
         """
         try:
-            eps_path = f"{self.config.eps_dir}/{ticker}.csv"
-            sales_path = f"{self.config.sales_dir}/{ticker}.csv"
-            balance_sheet_path = f"{self.config.balance_sheet_dir}/{ticker}.csv"
+            eps_path = f"{self.config.eps_dir}/{exchange}/{ticker}.csv"
+            sales_path = f"{self.config.sales_dir}/{exchange}/{ticker}.csv"
+            balance_sheet_path = f"{self.config.balance_sheet_dir}/{exchange}/{ticker}.csv"
             
             eps = pd.read_csv(eps_path)
             sales = pd.read_csv(sales_path)
             balance_sheet = pd.read_csv(balance_sheet_path)
 
             if eps.empty or sales.empty or balance_sheet.empty:
+                logger.warning(f"No EPS, Sales, and/or Balance Sheet data found for {ticker}")
                 return None
             
             # Filter data to current date
@@ -211,6 +224,7 @@ class StockDataProcessor:
             balance_sheet = balance_sheet.loc[pd.to_datetime(balance_sheet.fiscalDateEnding) <= curr_date]
             
             if eps.empty or sales.empty or balance_sheet.empty:
+                logger.debug(f"No EPS, Sales, and/or Balance Sheet data found for {ticker} before {curr_date.strftime('%Y-%m-%d')}")
                 return None
             
             return {'eps': eps, 'sales': sales, 'balance_sheet': balance_sheet}
@@ -265,17 +279,17 @@ class StockDataProcessor:
         """
         start_time = time.time()
         curr_data = {}
-        tickers = self.get_tickers()
+        tickers_and_exchanges = self.get_tickers()
         self.sell_stocks = []  # Initialize array of stocks to sell when starting to process all tickers
         
-        logger.info(f"Processing {len(tickers)} tickers for date {curr_date.strftime('%Y-%m-%d')}")
+        logger.info(f"Processing {len(tickers_and_exchanges)} tickers for date {curr_date.strftime('%Y-%m-%d')}")
         
         qualifying_count = 0
         error_count = 0
         
-        for ticker in tqdm.tqdm(tickers, desc="Analyzing stocks"):
+        for ticker, exchange in tqdm.tqdm(tickers_and_exchanges, desc="Analyzing stocks"):
             try:
-                stock_data = self.load_stock_data(ticker, curr_date)
+                stock_data = self.load_stock_data(ticker, exchange, curr_date)
                 
                 if stock_data is None:
                     continue
@@ -292,9 +306,9 @@ class StockDataProcessor:
         
         end_time = time.time()
         log_performance(logger, "ticker processing", start_time, end_time, 
-                       f"processed {len(tickers)} tickers, {qualifying_count} qualifying, {error_count} errors")
+                       f"processed {len(tickers_and_exchanges)} tickers, {qualifying_count} qualifying, {error_count} errors")
         
-        logger.info(f"Found {len(curr_data)} qualifying stocks out of {len(tickers)} processed")
+        logger.info(f"Found {len(curr_data)} qualifying stocks out of {len(tickers_and_exchanges)} processed")
         return curr_data
 
 
