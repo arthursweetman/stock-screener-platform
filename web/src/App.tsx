@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { DataTable } from './components/DataTable'
 
 type Secrets = {
   chart_service_url?: string
@@ -15,10 +16,7 @@ function App() {
   const [showEPS, setShowEPS] = useState<boolean>(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [apiEarningsColumns, setApiEarningsColumns] = useState<string[] | null>(null)
-  const [apiEarningsRows, setApiEarningsRows] = useState<any[][] | null>(null)
-  const [apiEarningsLoading, setApiEarningsLoading] = useState(false)
-  const [apiEarningsError, setApiEarningsError] = useState<string | null>(null)
+  const [tableTrigger, setTableTrigger] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -38,56 +36,7 @@ function App() {
     }
   }, [])
 
-  async function loadEarningsJson(t: string) {
-    if (!secrets?.cloud_storage_url) {
-      setApiEarningsColumns(null)
-      setApiEarningsRows(null)
-      setApiEarningsError('cloud_storage_url missing in secrets.cfg')
-      return
-    }
-    setApiEarningsLoading(true)
-    setApiEarningsError(null)
-    setApiEarningsColumns(null)
-    setApiEarningsRows(null)
-    try {
-      const base = secrets.cloud_storage_url.replace(/\/+$/, '')
-      const url = new URL(base + '/get_earnings')
-      url.searchParams.set('ticker', t.toUpperCase())
-      const res = await fetch(url.toString(), { headers: { Accept: 'application/json' }, cache: 'no-store' })
-      if (!res.ok) throw new Error(`get_earnings failed (${res.status})`)
-      const json = (await res.json()) as { columns?: string[]; rows?: any }
-      if (!json || !Array.isArray(json.columns)) {
-        throw new Error('Malformed response: expected { columns: string[], rows }')
-      }
-      const cols = json.columns
-      let normalized: any[][]
-      if (Array.isArray(json.rows)) {
-        const first = json.rows[0]
-        if (json.rows.length === 0) {
-          normalized = []
-        } else if (Array.isArray(first)) {
-          normalized = json.rows as any[][]
-        } else if (first && typeof first === 'object') {
-          normalized = (json.rows as any[]).map((r) => cols.map((c) => (r as any)[c]))
-        } else {
-          throw new Error('rows must be array of arrays or array of objects')
-        }
-      } else if (json.rows && typeof json.rows === 'object') {
-        const r = json.rows as any
-        normalized = [cols.map((c) => r[c])]
-      } else if (json.rows == null) {
-        normalized = []
-      } else {
-        throw new Error('rows must be array or object')
-      }
-      setApiEarningsColumns(cols)
-      setApiEarningsRows(normalized)
-    } catch (e: any) {
-      setApiEarningsError(e?.message ?? 'Failed to load earnings JSON')
-    } finally {
-      setApiEarningsLoading(false)
-    }
-  }
+  // Table fetching is handled by DataTable component now.
 
   async function fetchChart() {
     if (!secrets?.chart_service_url) {
@@ -107,13 +56,7 @@ function App() {
     url.searchParams.set('_', Date.now().toString())
     setImgLoading(true)
     setImgSrc(url.toString())
-    if (t) {
-      loadEarningsJson(t)
-    } else {
-      setApiEarningsColumns(null)
-      setApiEarningsRows(null)
-      setApiEarningsError('Enter a ticker to load earnings')
-    }
+    if (t) setTableTrigger((x) => x + 1)
   }
 
   return (
@@ -213,40 +156,13 @@ function App() {
         {!secrets && !error && (
           <div className="mt-4 text-sm text-gray-600">Loading configuration…</div>
         )}
-        <div className="mt-8 text-left">
-          <h2 className="mb-3 text-lg font-semibold">Earnings (API)</h2>
-          {apiEarningsLoading && <div className="text-sm text-gray-600">Loading earnings…</div>}
-          {apiEarningsError && <div className="text-sm text-red-600">{apiEarningsError}</div>}
-          {apiEarningsColumns && apiEarningsRows && apiEarningsRows.length > 0 && (
-            <div className="overflow-auto rounded border bg-white">
-              <table className="min-w-full divide-y">
-                <thead className="bg-gray-50">
-                  <tr className="text-left text-sm">
-                    {apiEarningsColumns.map((h, i) => (
-                      <th key={i} className="px-3 py-2 font-medium">
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y bg-white">
-                  {apiEarningsRows.map((row, rIdx) => (
-                    <tr key={rIdx} className="text-sm">
-                      {row.map((cell, cIdx) => (
-                        <td key={cIdx} className="px-3 py-2">
-                          {String(cell)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {apiEarningsColumns && apiEarningsRows && apiEarningsRows.length === 0 && (
-            <div className="text-sm text-gray-600">No earnings data found.</div>
-          )}
-        </div>
+        <DataTable
+          title="Data (API)"
+          baseUrl={secrets?.cloud_storage_url ?? ''}
+          ticker={ticker.trim().toUpperCase()}
+          endpoint="/get_earnings"
+          trigger={tableTrigger}
+        />
       </div>
     </div>
   )
