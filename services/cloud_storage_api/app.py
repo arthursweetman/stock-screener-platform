@@ -5,6 +5,7 @@ from typing import Dict, Any
 
 import pandas as pd
 from flask import Flask, jsonify, request
+from flask_cors import CORS
 from google.cloud import storage
 
 # Initialize a single Storage client; Cloud Run will reuse the process
@@ -12,6 +13,7 @@ _storage_client = storage.Client()
 _data_bucket_name = os.environ.get("DATA_BUCKET") or "stonks-data-dev"
 
 app = Flask(__name__)
+CORS(app, resources={r"/get_*": {"origins": ["http://localhost:5173"]}})
 
 
 @app.get("/healthz")

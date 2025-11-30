@@ -2,5 +2,5 @@ Flask
 gunicorn
 google-cloud-storage
 pandas
-
+flask-cors
 
