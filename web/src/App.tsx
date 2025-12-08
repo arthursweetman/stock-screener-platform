@@ -157,10 +157,17 @@ function App() {
           <div className="mt-4 text-sm text-gray-600">Loading configuration…</div>
         )}
         <DataTable
-          title="Data (API)"
+          title="Quarterly Earnings"
           baseUrl={secrets?.cloud_storage_url ?? ''}
           ticker={ticker.trim().toUpperCase()}
-          endpoint="/get_earnings"
+          endpoint="/get_earnings_processed_data"
+          trigger={tableTrigger}
+        />
+        <DataTable
+          title="Annual Earnings"
+          baseUrl={secrets?.cloud_storage_url ?? ''}
+          ticker={ticker.trim().toUpperCase()}
+          endpoint="/get_annual_earnings"
           trigger={tableTrigger}
         />
       </div>

@@ -95,17 +95,17 @@ export function DataTable({ title = 'Data', baseUrl, ticker, endpoint = '/get_ea
   }, [baseUrl, ticker, endpoint, trigger, params ? JSON.stringify(params) : ''])
 
   return (
-    <div className="mt-8 text-left">
+    <div className="mt-8 w-full text-left">
       <h2 className="mb-3 text-lg font-semibold">{title}</h2>
       {loading && <div className="text-sm text-gray-600">Loading data…</div>}
       {error && <div className="text-sm text-red-600">{error}</div>}
       {columns && rows && rows.length > 0 && (
-        <div className="overflow-auto rounded border bg-white">
-          <table className="min-w-full divide-y">
+        <div className="max-h-[60vh] w-full overflow-x-auto overflow-y-auto rounded border bg-white">
+          <table className="min-w-max w-full divide-y">
             <thead className="bg-gray-50">
               <tr className="text-left text-sm">
                 {columns.map((h, i) => (
-                  <th key={i} className="px-3 py-2 font-medium">
+                  <th key={i} className="whitespace-nowrap px-3 py-2 font-medium">
                     {h}
                   </th>
                 ))}
@@ -115,7 +115,7 @@ export function DataTable({ title = 'Data', baseUrl, ticker, endpoint = '/get_ea
               {rows.map((row, rIdx) => (
                 <tr key={rIdx} className="text-sm">
                   {row.map((cell, cIdx) => (
-                    <td key={cIdx} className="px-3 py-2">
+                    <td key={cIdx} className="whitespace-nowrap px-3 py-2">
                       {String(cell)}
                     </td>
                   ))}
