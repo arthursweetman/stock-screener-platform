@@ -138,9 +138,9 @@ def get_earnings_processed_data():
 	if not ticker:
 		return jsonify({"error": "query parameter 'ticker' is required"}), 400
 	earnings, used_exchange = _read_with_exchange_resolution("EARNINGS", ticker, exchange)
-	earnings_processed, annual_eps = _process_data(earnings)
+	incm_stmt, used_exchange = _read_with_exchange_resolution("INCOME_STATEMENT", ticker, exchange)
+	earnings_processed = _process_data(earnings, incm_stmt)
 	payload = _build_response("EARNINGS", ticker, used_exchange, earnings_processed)
-	# annual_eps = _df_to_json_records(annual_eps)
 	return jsonify(payload), 200
 
 @app.get("/get_annual_earnings")
@@ -150,67 +150,70 @@ def get_annual_earnings():
 	if not ticker:
 		return jsonify({"error": "query parameter 'ticker' is required"}), 400
 	earnings, used_exchange = _read_with_exchange_resolution("EARNINGS", ticker, exchange)
-	earnings_processed, annual_eps = _process_data(earnings)
+	annual_eps = _create_annual_eps(earnings)
 	payload = _build_response("EARNINGS", ticker, used_exchange, annual_eps)
 	return jsonify(payload), 200
 
 
-def _process_data(earnings: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
+def _process_data(earnings: pd.DataFrame, incm_stmt: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
 	"""Process and clean the EPS and sales data."""
 	try:
 		# Convert date columns to datetime
 		earnings['fiscalDateEnding'] = pd.to_datetime(earnings['fiscalDateEnding'])
 		earnings['reportedDate'] = pd.to_datetime(earnings['reportedDate'])
-		# self.sales_data['fiscalDateEnding'] = pd.to_datetime(self.sales_data['fiscalDateEnding'])
+		incm_stmt['fiscalDateEnding'] = pd.to_datetime(incm_stmt['fiscalDateEnding'])
 		# self.balance_sheet['fiscalDateEnding'] = pd.to_datetime(self.balance_sheet['fiscalDateEnding'])
 		
-		# # Calculate profit margin
-		# self.sales_data['profit_margin'] = (
-		# 	self.sales_data['netIncome'] / self.sales_data['totalRevenue']
-		# )
+		# Calculate profit margin
+		incm_stmt['profit_margin'] = round(
+			incm_stmt['netIncome'] / incm_stmt['totalRevenue'], 2
+		)
+		
+		sales_df = incm_stmt.loc[:, ['fiscalDateEnding', 'totalRevenue', 'profit_margin']]
 
 		# Sort by date (ascending) for feeding to pct change calculation
 		earnings = earnings.sort_values("fiscalDateEnding")
-		# self.sales_data = self.sales_data.sort_values("fiscalDateEnding")
+		sales_df = sales_df.sort_values("fiscalDateEnding")
 		# self.balance_sheet = self.balance_sheet.sort_values("fiscalDateEnding")
 		
 		# Add time-based columns
 		earnings = _add_time_columns(earnings)
+		sales_df = _add_time_columns(sales_df)
 		
 		# Calculate percentage changes
-		earnings = _calculate_percentage_changes(earnings)
-		
-		# Create annual EPS data
-		annual_eps = _create_annual_eps(earnings)
+		earnings = _calculate_percentage_changes(earnings, "reportedEPS")
+		sales_df = _calculate_percentage_changes(sales_df, "totalRevenue")
 		
 		# Data manip
-		earnings = earnings.loc[:, ['fiscalDateEnding', 'reportedDate', 'reportedEPS', 'pct_change']]
 		earnings = earnings.sort_values("fiscalDateEnding", ascending=False)
+		earnings = earnings.merge(sales_df, on='fiscalDateEnding', how='left', suffixes=('_eps', '_revenue'))
 		earnings['fiscalDateEnding'] = earnings['fiscalDateEnding'].dt.strftime('%Y-%m-%d')
 		earnings['reportedDate'] = earnings['reportedDate'].dt.strftime('%Y-%m-%d')
+		earnings = earnings.loc[:, ['fiscalDateEnding', 'reportedDate', 'reportedEPS', 'pct_change_eps', 'totalRevenue', 'pct_change_revenue', 'profit_margin']]
+		earnings['totalRevenue'] = earnings['totalRevenue'].apply(lambda x: "{:,}".format(x) if pd.notnull(x) else x)
 
-		return earnings, annual_eps
+		return earnings
 		
 	except Exception as e:
 		raise Exception(f"Error processing data for earnings: {e}")
 
-def _add_time_columns(earnings: pd.DataFrame) -> None:
+def _add_time_columns(df: pd.DataFrame) -> None:
 	"""Add year and quarter columns to the data."""
-	earnings['quarter'] = earnings['fiscalDateEnding'].dt.quarter
-	earnings['year'] = earnings['fiscalDateEnding'].dt.year
+	df['quarter'] = df['fiscalDateEnding'].dt.quarter
+	df['year'] = df['fiscalDateEnding'].dt.year
 	# self.sales_data['year'] = self.sales_data['fiscalDateEnding'].dt.year
 	# self.sales_data['quarter'] = self.sales_data['fiscalDateEnding'].dt.quarter
 	# self.balance_sheet['quarter'] = self.balance_sheet['fiscalDateEnding'].dt.quarter
 	# self.balance_sheet['year'] = self.balance_sheet['fiscalDateEnding'].dt.year
-	return earnings
+	return df
 
-def _calculate_percentage_changes(earnings: pd.DataFrame) -> None:
+def _calculate_percentage_changes(df: pd.DataFrame, column: str) -> None:
 	"""Calculate percentage changes for EPS and sales by quarter."""
-	for quarter in range(1, max(earnings['quarter']) + 1):
-		# EPS percentage change
-		eps_quarter_data = earnings[earnings['quarter'] == quarter]['reportedEPS']
-		earnings.loc[earnings['quarter'] == quarter, 'pct_change'] = (
-			_calculate_percentage_change(eps_quarter_data)
+	for quarter in range(1, max(df['quarter']) + 1):
+		# percentage change
+		quarter_data = df[df['quarter'] == quarter][column]
+		df.loc[df['quarter'] == quarter, 'pct_change'] = (
+			_calculate_percentage_change(quarter_data)
 		)
 
 		# # Balance sheet percentage change
@@ -225,7 +228,7 @@ def _calculate_percentage_changes(earnings: pd.DataFrame) -> None:
 		# 	self._calculate_percentage_change(sales_quarter_data)
 		# )
 
-	return earnings
+	return df
 
 def _calculate_percentage_change(series: pd.Series) -> pd.Series:
 	"""
@@ -264,10 +267,14 @@ def _calculate_percentage_change(series: pd.Series) -> pd.Series:
 
 def _create_annual_eps(earnings: pd.DataFrame) -> None:
 	"""Create annual EPS data by summing quarterly EPS."""
+	earnings['fiscalDateEnding'] = pd.to_datetime(earnings['fiscalDateEnding'])
+	earnings['reportedDate'] = pd.to_datetime(earnings['reportedDate'])
+	earnings = earnings.sort_values("fiscalDateEnding")  # Sort by date (ascending) for feeding to pct change calculation
+	earnings = _add_time_columns(earnings)
 	annual_eps = earnings.groupby("year").agg({"reportedEPS": "sum"})
 	annual_eps = annual_eps.reset_index()
 	annual_eps['pct_change'] = _calculate_percentage_change(annual_eps['reportedEPS'])
-	annual_eps = annual_eps.sort_values("year", ascending=False)
+	annual_eps = annual_eps.sort_values("year", ascending=False)  # Sort by date (descending) for displaying in UI
 	return annual_eps
 
 if __name__ == "__main__":
