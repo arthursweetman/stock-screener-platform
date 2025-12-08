@@ -3,7 +3,7 @@ import json
 import os
 from typing import Dict, Any, Tuple
 import numpy as np
-
+import yfinance as yf
 import pandas as pd
 from flask import Flask, jsonify, request
 from flask_cors import CORS
@@ -152,6 +152,26 @@ def get_annual_earnings():
 	earnings, used_exchange = _read_with_exchange_resolution("EARNINGS", ticker, exchange)
 	annual_eps = _create_annual_eps(earnings)
 	payload = _build_response("EARNINGS", ticker, used_exchange, annual_eps)
+	return jsonify(payload), 200
+
+
+@app.get("/get_company_info")
+def get_company_info():
+	ticker = request.args.get("ticker", "").strip().upper()
+	if not ticker:
+		return jsonify({"error": "query parameter 'ticker' is required"}), 400
+	yf_ticker = yf.Ticker(ticker)
+	payload = {
+		"ticker": ticker,
+		"name": yf_ticker.info['longName'],
+		"country": yf_ticker.info['country'],
+		"industry": yf_ticker.info['industry'],
+		"sector": yf_ticker.info['sector'],
+		"website": yf_ticker.info['website'],
+		"company_description": yf_ticker.info['longBusinessSummary'],
+		"market_cap": "{:,}".format(yf_ticker.info['marketCap']) if yf_ticker.info.get('marketCap') is not None else None,
+		"floating_shares": "{:,}".format(yf_ticker.info['floatShares']) if yf_ticker.info.get('floatShares') is not None else None,
+	}
 	return jsonify(payload), 200
 
 
