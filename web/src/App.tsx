@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { DataTable } from './components/DataTable'
+import { CompanyInfo } from './components/CompanyInfo'
 
 type Secrets = {
   chart_service_url?: string
@@ -62,6 +63,11 @@ function App() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-gray-50 p-6 text-gray-900">
       <div className="w-full max-w-xl text-center">
+        <CompanyInfo
+          baseUrl={secrets?.cloud_storage_url ?? ''}
+          ticker={ticker.trim().toUpperCase()}
+          trigger={tableTrigger}
+        />
         <h1 className="mb-6 text-2xl font-semibold">Chart Preview</h1>
         <div className="mx-auto mb-4 flex max-w-md items-center justify-center gap-3">
           <label htmlFor="ticker" className="text-sm text-gray-700">
