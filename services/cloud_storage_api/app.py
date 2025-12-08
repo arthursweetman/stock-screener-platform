@@ -1,7 +1,8 @@
 import io
 import json
 import os
-from typing import Dict, Any
+from typing import Dict, Any, Tuple
+import numpy as np
 
 import pandas as pd
 from flask import Flask, jsonify, request
@@ -41,7 +42,7 @@ def _read_csv_from_gcs(category: str, ticker: str, exchange: str) -> pd.DataFram
 	return pd.read_csv(io.BytesIO(data_bytes), index_col=0)
 
 
-def _read_with_exchange_resolution(category: str, ticker: str, exchange: str):
+def _read_with_exchange_resolution(category: str, ticker: str, exchange: str) -> Tuple[pd.DataFrame, str]:
 	"""
 	Read CSV resolving exchange:
 	- If exchange is provided (non-empty), use it directly.
@@ -72,13 +73,10 @@ def _df_to_json_records(df: pd.DataFrame) -> Any:
 	return json.loads(df.to_json(orient="records"))
 
 
-def _build_response(category: str, ticker: str, exchange: str) -> Dict[str, Any]:
-	df, used_exchange = _read_with_exchange_resolution(category=category, ticker=ticker, exchange=exchange)
-	if df.empty:
-		raise FileNotFoundError(f"gs://{_data_bucket_name}/{category}/{used_exchange}/{ticker}.csv")
+def _build_response(category: str, ticker: str, exchange: str, df: pd.DataFrame) -> Dict[str, Any]:
 	return {
 		"ticker": ticker,
-		"exchange": used_exchange,
+		"exchange": exchange,
 		"category": category,
 		"columns": list(df.columns),
 		"rows": _df_to_json_records(df),
@@ -92,7 +90,8 @@ def get_earnings():
 	if not ticker:
 		return jsonify({"error": "query parameter 'ticker' is required"}), 400
 	try:
-		payload = _build_response("EARNINGS", ticker, exchange)
+		earnings, used_exchange = _read_with_exchange_resolution("EARNINGS", ticker, exchange)
+		payload = _build_response("EARNINGS", ticker, used_exchange, earnings)
 		return jsonify(payload), 200
 	except FileNotFoundError as e:
 		return jsonify({"error": "not found", "detail": str(e)}), 404
@@ -107,7 +106,8 @@ def get_balance_sheet():
 	if not ticker:
 		return jsonify({"error": "query parameter 'ticker' is required"}), 400
 	try:
-		payload = _build_response("BALANCE_SHEET", ticker, exchange)
+		balance_sheet, used_exchange = _read_with_exchange_resolution("BALANCE_SHEET", ticker, exchange)
+		payload = _build_response("BALANCE_SHEET", ticker, used_exchange, balance_sheet)
 		return jsonify(payload), 200
 	except FileNotFoundError as e:
 		return jsonify({"error": "not found", "detail": str(e)}), 404
@@ -122,13 +122,138 @@ def get_income_statement():
 	if not ticker:
 		return jsonify({"error": "query parameter 'ticker' is required"}), 400
 	try:
-		payload = _build_response("INCOME_STATEMENT", ticker, exchange)
+		income_statement, used_exchange = _read_with_exchange_resolution("INCOME_STATEMENT", ticker, exchange)
+		payload = _build_response("INCOME_STATEMENT", ticker, used_exchange, income_statement)
 		return jsonify(payload), 200
 	except FileNotFoundError as e:
 		return jsonify({"error": "not found", "detail": str(e)}), 404
 	except Exception as e:
 		return jsonify({"error": "internal", "detail": str(e)}), 500
 
+
+@app.get("/get_earnings_processed_data")
+def get_earnings_processed_data():
+	ticker = request.args.get("ticker", "").strip().upper()
+	exchange = request.args.get("exchange", "").strip().lower()
+	if not ticker:
+		return jsonify({"error": "query parameter 'ticker' is required"}), 400
+	earnings, used_exchange = _read_with_exchange_resolution("EARNINGS", ticker, exchange)
+	earnings_processed, annual_eps = _process_data(earnings)
+	payload = _build_response("EARNINGS", ticker, exchange, earnings_processed)
+	# annual_eps = _df_to_json_records(annual_eps)
+	return jsonify(payload), 200
+
+
+def _process_data(earnings: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
+	"""Process and clean the EPS and sales data."""
+	try:
+		# Convert date columns to datetime
+		earnings['fiscalDateEnding'] = pd.to_datetime(earnings['fiscalDateEnding'])
+		earnings['reportedDate'] = pd.to_datetime(earnings['reportedDate'])
+		# self.sales_data['fiscalDateEnding'] = pd.to_datetime(self.sales_data['fiscalDateEnding'])
+		# self.balance_sheet['fiscalDateEnding'] = pd.to_datetime(self.balance_sheet['fiscalDateEnding'])
+		
+		# # Calculate profit margin
+		# self.sales_data['profit_margin'] = (
+		# 	self.sales_data['netIncome'] / self.sales_data['totalRevenue']
+		# )
+
+		# Sort by date (ascending) for feeding to pct change calculation
+		earnings = earnings.sort_values("fiscalDateEnding")
+		# self.sales_data = self.sales_data.sort_values("fiscalDateEnding")
+		# self.balance_sheet = self.balance_sheet.sort_values("fiscalDateEnding")
+		
+		# Add time-based columns
+		earnings = _add_time_columns(earnings)
+		
+		# Calculate percentage changes
+		earnings = _calculate_percentage_changes(earnings)
+		
+		# Create annual EPS data
+		annual_eps = _create_annual_eps(earnings)
+		
+		# Data manip
+		earnings = earnings.loc[:, ['fiscalDateEnding', 'reportedDate', 'reportedEPS', 'pct_change']]
+		earnings = earnings.sort_values("fiscalDateEnding", ascending=False)
+		earnings['fiscalDateEnding'] = earnings['fiscalDateEnding'].dt.strftime('%Y-%m-%d')
+		earnings['reportedDate'] = earnings['reportedDate'].dt.strftime('%Y-%m-%d')
+
+		return earnings, annual_eps
+		
+	except Exception as e:
+		raise Exception(f"Error processing data for earnings: {e}")
+
+def _add_time_columns(earnings: pd.DataFrame) -> None:
+	"""Add year and quarter columns to the data."""
+	earnings['quarter'] = earnings['fiscalDateEnding'].dt.quarter
+	earnings['year'] = earnings['fiscalDateEnding'].dt.year
+	# self.sales_data['year'] = self.sales_data['fiscalDateEnding'].dt.year
+	# self.sales_data['quarter'] = self.sales_data['fiscalDateEnding'].dt.quarter
+	# self.balance_sheet['quarter'] = self.balance_sheet['fiscalDateEnding'].dt.quarter
+	# self.balance_sheet['year'] = self.balance_sheet['fiscalDateEnding'].dt.year
+	return earnings
+
+def _calculate_percentage_changes(earnings: pd.DataFrame) -> None:
+	"""Calculate percentage changes for EPS and sales by quarter."""
+	for quarter in range(1, max(earnings['quarter']) + 1):
+		# EPS percentage change
+		eps_quarter_data = earnings[earnings['quarter'] == quarter]['reportedEPS']
+		earnings.loc[earnings['quarter'] == quarter, 'pct_change'] = (
+			_calculate_percentage_change(eps_quarter_data)
+		)
+
+		# # Balance sheet percentage change
+		# balance_sheet_quarter_data = self.balance_sheet[self.balance_sheet['quarter'] == quarter]['totalShareholderEquity']
+		# self.balance_sheet.loc[self.balance_sheet['quarter'] == quarter, 'pct_change'] = (
+		# 	self._calculate_percentage_change(balance_sheet_quarter_data)
+		# )
+
+		# # Sales percentage change
+		# sales_quarter_data = self.sales_data[self.sales_data['quarter'] == quarter]['totalRevenue']
+		# self.sales_data.loc[self.sales_data['quarter'] == quarter, 'pct_change'] = (
+		# 	self._calculate_percentage_change(sales_quarter_data)
+		# )
+
+	return earnings
+
+def _calculate_percentage_change(series: pd.Series) -> pd.Series:
+	"""
+	Calculate percentage change with special handling for negative values.
+	
+	Args:
+		series: Pandas Series with numeric values
+		
+	Returns:
+		Pandas Series with percentage changes
+	"""
+	result = []
+	if len(series) > 0:
+		for i in range(1, len(series)):
+			prev = series.iloc[i - 1]
+			curr = series.iloc[i]
+			
+			if prev < -1 and curr >= 0:
+				# Transition from large negative to positive
+				result.append((curr - prev) / (-1/prev))
+			elif prev < 0 and curr >= 0:
+				# Transition from negative to positive
+				result.append((curr - prev) / (-prev))
+			elif prev < 0 and curr < 0:
+				# Both negative
+				result.append((curr - prev) / (-prev))
+			elif prev != 0:
+				# Standard percentage change
+				result.append((curr - prev) / prev)
+			else:
+				result.append(np.nan)  # Handle division by zero
+		
+		result = pd.Series([np.nan] + result, index=series.index)
+	return result
+
+def _create_annual_eps(earnings: pd.DataFrame) -> None:
+	"""Create annual EPS data by summing quarterly EPS."""
+	annual_eps = earnings.groupby("year").agg({"reportedEPS": "sum"})
+	return annual_eps
 
 if __name__ == "__main__":
 	port = int(os.environ.get("PORT", "8080"))
