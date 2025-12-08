@@ -139,8 +139,19 @@ def get_earnings_processed_data():
 		return jsonify({"error": "query parameter 'ticker' is required"}), 400
 	earnings, used_exchange = _read_with_exchange_resolution("EARNINGS", ticker, exchange)
 	earnings_processed, annual_eps = _process_data(earnings)
-	payload = _build_response("EARNINGS", ticker, exchange, earnings_processed)
+	payload = _build_response("EARNINGS", ticker, used_exchange, earnings_processed)
 	# annual_eps = _df_to_json_records(annual_eps)
+	return jsonify(payload), 200
+
+@app.get("/get_annual_earnings")
+def get_annual_earnings():
+	ticker = request.args.get("ticker", "").strip().upper()
+	exchange = request.args.get("exchange", "").strip().lower()
+	if not ticker:
+		return jsonify({"error": "query parameter 'ticker' is required"}), 400
+	earnings, used_exchange = _read_with_exchange_resolution("EARNINGS", ticker, exchange)
+	earnings_processed, annual_eps = _process_data(earnings)
+	payload = _build_response("EARNINGS", ticker, used_exchange, annual_eps)
 	return jsonify(payload), 200
 
 
@@ -247,12 +258,16 @@ def _calculate_percentage_change(series: pd.Series) -> pd.Series:
 			else:
 				result.append(np.nan)  # Handle division by zero
 		
+		result = [round(e, 2) for e in result]
 		result = pd.Series([np.nan] + result, index=series.index)
 	return result
 
 def _create_annual_eps(earnings: pd.DataFrame) -> None:
 	"""Create annual EPS data by summing quarterly EPS."""
 	annual_eps = earnings.groupby("year").agg({"reportedEPS": "sum"})
+	annual_eps = annual_eps.reset_index()
+	annual_eps['pct_change'] = _calculate_percentage_change(annual_eps['reportedEPS'])
+	annual_eps = annual_eps.sort_values("year", ascending=False)
 	return annual_eps
 
 if __name__ == "__main__":
