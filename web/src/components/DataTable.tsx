@@ -6,16 +6,18 @@ interface DataTableProps {
   ticker: string
   endpoint?: string
   trigger?: number
+  params?: Record<string, string | number | boolean | null | undefined>
 }
 
-export function DataTable({ title = 'Data', baseUrl, ticker, endpoint = '/get_earnings', trigger = 0 }: DataTableProps) {
+export function DataTable({ title = 'Data', baseUrl, ticker, endpoint = '/get_earnings', trigger = 0, params }: DataTableProps) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [columns, setColumns] = useState<string[] | null>(null)
   const [rows, setRows] = useState<any[][] | null>(null)
 
   useEffect(() => {
-    let cancelled = false
+    const controller = new AbortController()
+    let isActive = true
     async function load() {
       if (!baseUrl) {
         setColumns(null)
@@ -37,7 +39,17 @@ export function DataTable({ title = 'Data', baseUrl, ticker, endpoint = '/get_ea
         const base = baseUrl.replace(/\/+$/, '')
         const url = new URL(base + endpoint)
         url.searchParams.set('ticker', ticker.toUpperCase())
-        const res = await fetch(url.toString(), { headers: { Accept: 'application/json' }, cache: 'no-store' })
+        if (params) {
+          for (const [k, v] of Object.entries(params)) {
+            if (v === undefined || v === null) continue
+            url.searchParams.set(k, String(v))
+          }
+        }
+        const res = await fetch(url.toString(), {
+          headers: { Accept: 'application/json' },
+          cache: 'no-store',
+          signal: controller.signal,
+        })
         if (!res.ok) throw new Error(`Request failed (${res.status})`)
         const json = (await res.json()) as { columns?: string[]; rows?: any }
         if (!json || !Array.isArray(json.columns)) {
@@ -64,21 +76,23 @@ export function DataTable({ title = 'Data', baseUrl, ticker, endpoint = '/get_ea
         } else {
           throw new Error('rows must be array or object')
         }
-        if (!cancelled) {
+        if (isActive && !controller.signal.aborted) {
           setColumns(cols)
           setRows(normalized)
         }
       } catch (e: any) {
-        if (!cancelled) setError(e?.message ?? 'Failed to load data')
+        if (controller.signal.aborted) return
+        if (isActive) setError(e?.message ?? 'Failed to load data')
       } finally {
-        if (!cancelled) setLoading(false)
+        if (isActive && !controller.signal.aborted) setLoading(false)
       }
     }
     load()
     return () => {
-      cancelled = true
+      isActive = false
+      controller.abort()
     }
-  }, [baseUrl, ticker, endpoint, trigger])
+  }, [baseUrl, ticker, endpoint, trigger, params ? JSON.stringify(params) : ''])
 
   return (
     <div className="mt-8 text-left">
