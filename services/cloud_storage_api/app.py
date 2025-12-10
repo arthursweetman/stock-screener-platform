@@ -163,14 +163,14 @@ def get_company_info():
 	yf_ticker = yf.Ticker(ticker)
 	payload = {
 		"ticker": ticker,
-		"name": yf_ticker.info['longName'],
-		"country": yf_ticker.info['country'],
-		"industry": yf_ticker.info['industry'],
-		"sector": yf_ticker.info['sector'],
-		"website": yf_ticker.info['website'],
-		"company_description": yf_ticker.info['longBusinessSummary'],
-		"market_cap": "{:,}".format(yf_ticker.info['marketCap']) if yf_ticker.info.get('marketCap') is not None else None,
-		"floating_shares": "{:,}".format(yf_ticker.info['floatShares']) if yf_ticker.info.get('floatShares') is not None else None,
+		"name": yf_ticker.info.get('longName'),
+		"country": yf_ticker.info.get('country'),
+		"industry": yf_ticker.info.get('industry'),
+		"sector": yf_ticker.info.get('sector'),
+		"website": yf_ticker.info.get('website'),
+		"company_description": yf_ticker.info.get('longBusinessSummary'),
+		"market_cap": "{:,}".format(yf_ticker.info.get('marketCap')) if yf_ticker.info.get('marketCap') is not None else None,
+		"floating_shares": "{:,}".format(yf_ticker.info.get('floatShares')) if yf_ticker.info.get('floatShares') is not None else None,
 	}
 	return jsonify(payload), 200
 
