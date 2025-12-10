@@ -1,0 +1,9 @@
+pandas
+numpy
+matplotlib
+yfinance
+tqdm
+firebase-admin
+google-cloud-firestore
+google-cloud-storage
+requests

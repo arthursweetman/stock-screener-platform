@@ -10,11 +10,15 @@ import firebase_admin
 from firebase_admin import credentials, firestore
 import time
 from typing import Tuple, Dict, Any
-from logging_utils.logging_config import setup_logging, get_logger, log_performance, log_error_with_context
+import json
+from logging_utils.logging_config import setup_logging
 from utils.price_fundamentals import PriceFundamentals
 
+with open("conf/PROD/my_secrets.cfg", "r") as f:
+    secrets = json.load(f)
+
 # Initialize logger
-logger = setup_logging(log_level="INFO", log_file="logs/stock_analysis.log")
+logger = setup_logging(log_level="INFO", log_file="logs/stock_analysis.log" if secrets["ENV"] == "DEV" else None)
 logging.captureWarnings(True)
 
 index_price_data = yf.Ticker("SPY").history(
@@ -33,7 +37,14 @@ class StockAnalyzer:
     specific growth criteria including EPS acceleration, sales growth, and profit margins.
     """
     
-    def __init__(self, ticker: str, eps_data: pd.DataFrame, sales_data: pd.DataFrame, balance_sheet: pd.DataFrame, curr_date: datetime.datetime):
+    def __init__(
+        self, ticker: str, 
+        eps_data: pd.DataFrame, 
+        sales_data: pd.DataFrame, 
+        balance_sheet: pd.DataFrame, 
+        curr_date: datetime.datetime,
+        config
+    ):
         """
         Initialize the StockAnalyzer with ticker and financial data.
         
@@ -43,12 +54,14 @@ class StockAnalyzer:
             sales_data: DataFrame containing quarterly sales data
             balance_sheet: DataFrame containing balance sheet data
             curr_date: Current date
+            config: Configuration object
         """
         self.ticker = ticker
         self.eps_data = eps_data
         self.sales_data = sales_data
         self.balance_sheet = balance_sheet
         self.curr_date = curr_date
+        self.config = config
         self.price_fundamentals = PriceFundamentals(index_price_data)
 
         # Analysis results
@@ -96,7 +109,8 @@ class StockAnalyzer:
             self._create_annual_eps()
             
             # Save processed data
-            self._save_processed_data()
+            if self.config.ENV == "DEV":
+                self._save_processed_data()
             
         except Exception as e:
             logger.error(f"Error processing data for {self.ticker}: {e}")
@@ -119,11 +133,11 @@ class StockAnalyzer:
                 self._calculate_percentage_change(eps_quarter_data)
             )
 
-            # Balance sheet percentage change
-            balance_sheet_quarter_data = self.balance_sheet[self.balance_sheet['quarter'] == quarter]['totalShareholderEquity']
-            self.balance_sheet.loc[self.balance_sheet['quarter'] == quarter, 'pct_change'] = (
-                self._calculate_percentage_change(balance_sheet_quarter_data)
-            )
+            # # Balance sheet percentage change
+            # balance_sheet_quarter_data = self.balance_sheet[self.balance_sheet['quarter'] == quarter]['totalShareholderEquity']
+            # self.balance_sheet.loc[self.balance_sheet['quarter'] == quarter, 'pct_change'] = (
+            #     self._calculate_percentage_change(balance_sheet_quarter_data)
+            # )
 
             # Sales percentage change
             sales_quarter_data = self.sales_data[self.sales_data['quarter'] == quarter]['totalRevenue']

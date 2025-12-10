@@ -1,0 +1,35 @@
+##
+# Keep Cloud Build context minimal.
+# gcloud prioritizes .gcloudignore over .dockerignore when creating the source archive.
+##
+
+# Ignore everything by default
+**
+
+# Re-include only required paths/files
+!lib
+!lib/**
+!conf
+!conf/PROD
+!conf/PROD/my_secrets.cfg
+!Dockerfile
+!requirements.txt
+
+# Always ignore VCS and local env
+.git
+.env
+.venv
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Explicitly exclude large, unneeded dirs
+analysis_output/
+logs/
+live_data_updater/
+cloud_storage_api/
+live_chart_service/
+lib/resources/
+gcloud_run_jobs_commands/
+

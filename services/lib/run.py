@@ -16,28 +16,35 @@ import shutil
 import time
 from typing import Dict, List, Any, Optional, Tuple
 from dataclasses import dataclass
-from logging_utils.logging_config import setup_logging, get_logger, log_performance, log_error_with_context
+from logging_utils.logging_config import setup_logging, log_performance, log_error_with_context
+from google.cloud import storage
+import io
 
-with open("conf/DEV/my_secrets.cfg", "r") as f:
+with open("conf/PROD/my_secrets.cfg", "r") as f:
     secrets = json.load(f)
 
 # Initialize logger
-logger = setup_logging(log_level="INFO", log_file="logs/stock_analysis.log")
+logger = setup_logging(
+    log_level=logging.INFO,
+    log_file="logs/stock_analysis.log" if secrets["ENV"] == "DEV" else None
+)
 logging.captureWarnings(True)
 
 
 @dataclass
 class Config:
     """Configuration settings for the stock analysis system."""
-    start_date: datetime.datetime = datetime.datetime.strptime("2025-10-01", "%Y-%m-%d")
-    service_account_path: str = "conf/DEV/stonks-420620-27afe36c93eb.json"
+    ENV: str = secrets["ENV"]
+    start_date: datetime.datetime = datetime.datetime.strptime("2025-10-01", "%Y-%m-%d") if ENV == "DEV" else datetime.datetime.today()
     project_id: str = "stonks-420620"
-    eps_dir: str = "lib/resources/input_data/EARNINGS"
-    sales_dir: str = "lib/resources/input_data/INCOME_STATEMENT"
-    balance_sheet_dir: str = "lib/resources/input_data/BALANCE_SHEET"
+    firestore_db_id: str = "stonks-dev" if ENV == "DEV" else "stonks-prod"
+    data_bucket_name: str = os.getenv("DATA_BUCKET") or "stonks-data-dev"
+    eps_dir: str = "lib/resources/input_data/EARNINGS" if ENV == "DEV" else "EARNINGS"
+    sales_dir: str = "lib/resources/input_data/INCOME_STATEMENT" if ENV == "DEV" else "INCOME_STATEMENT"
+    balance_sheet_dir: str = "lib/resources/input_data/BALANCE_SHEET" if ENV == "DEV" else "BALANCE_SHEET"
     exchanges = ["nasdaq", "nyse"]
-    analysis_dir: str = "lib/resources/other_data/analysis"
-    output_dir: str = "analysis_output/outdata"
+    analysis_dir: str = "lib/resources/other_data/analysis" if ENV == "DEV" else None
+    output_dir: str = "analysis_output/outdata" if ENV == "DEV" else None
     chart_service_url: str = secrets["CHART_SERVICE_URL"]
 
 
@@ -53,6 +60,7 @@ class FirebaseManager:
         """
         self.config = config
         self.db = None
+        self.database_id = self.config.firestore_db_id
         self._initialize_firebase()
     
     def _initialize_firebase(self) -> None:
@@ -60,31 +68,21 @@ class FirebaseManager:
         # Force clean initialization by deleting any existing apps
         try:
             firebase_admin.delete_app(firebase_admin.get_app())
-        except ValueError:
-            # No app exists, which is fine
-            pass
-        
-        try:
-            # Use the service account key file with explicit project ID
-            cred = credentials.Certificate(self.config.service_account_path)
-            firebase_admin.initialize_app(cred, {
-                'projectId': self.config.project_id
-            })
-            logger.info("Firebase Admin SDK initialized successfully with service account key")
-        except FileNotFoundError:
-            logger.error(f"Service account key file not found: {self.config.service_account_path}")
-            logger.error("Please ensure the service account key file is in the correct location")
-            exit(1)
+            firebase_admin.initialize_app(
+                credential = credentials.ApplicationDefault(), 
+                options = {"projectId": self.config.project_id}
+            )
+            logger.info("Firebase Admin SDK initialized successfully with Application Default Credentials")
         except Exception as e:
             logger.error(f"Error initializing Firebase Admin SDK: {e}")
-            exit(1)
+            raise
     
     def get_client(self) -> firestore.Client:
         """Get Firestore client with connection test."""
         if self.db is None:
             try:
-                self.db = firestore.client()
-                logger.info("Firestore client created successfully")
+                self.db = firestore.client(database_id=self.database_id)
+                logger.info(f"Firestore client created successfully for database {self.database_id}")
                 
                 # Test the connection
                 self._test_connection()
@@ -101,19 +99,19 @@ class FirebaseManager:
             products_ref = self.db.collection('active-picks')
             docs = products_ref.stream()
             
-            logger.info("Connected to Firestore successfully!")
+            logger.info(f"Connected to Firestore successfully")
             
             doc_count = 0
             for doc in docs:
                 doc_count += 1
             
             if doc_count == 0:
-                logger.info("No documents found in 'active-picks' collection")
+                logger.info(f"No documents found in 'active-picks' collection for database {self.database_id}")
             else:
-                logger.info(f"Found {doc_count} documents in 'active-picks' collection")
+                logger.info(f"Found {doc_count} documents in 'active-picks' collection for database {self.database_id}")
                 
         except Exception as e:
-            logger.error(f"Error testing Firestore connection: {e}")
+            logger.error(f"Error testing Firestore connection for database {self.database_id}: {e}")
     
     def clear_collection(self, collection_name: str, batch_size: int = 500) -> int:
         """
@@ -145,20 +143,20 @@ class FirebaseManager:
                 # Commit batch when it reaches the limit
                 if batch_count >= batch_size:
                     batch.commit()
-                    logger.info(f"Deleted batch of {batch_count} documents from {collection_name}")
+                    logger.info(f"Deleted batch of {batch_count} documents from {collection_name} for database {self.database_id}")
                     batch = self.db.batch()
                     batch_count = 0
             
             # Commit any remaining documents
             if batch_count > 0:
                 batch.commit()
-                logger.info(f"Deleted final batch of {batch_count} documents from {collection_name}")
+                logger.info(f"Deleted final batch of {batch_count} documents from {collection_name} for database {self.database_id}")
             
-            logger.info(f"Total deleted: {deleted_count} documents from {collection_name}")
+            logger.info(f"Total deleted: {deleted_count} documents from {collection_name} for database {self.database_id}")
             return deleted_count
 
         except Exception as e:
-            logger.error(f"Error clearing collection {collection_name}: {e}")
+            logger.error(f"Error clearing collection {collection_name} for database {self.database_id}: {e}")
             return 0
 
 
@@ -177,19 +175,48 @@ class StockDataProcessor:
     def get_tickers(self) -> List[Tuple[str, str]]:
         """Get list of available tickers from EPS directory."""
         tickers_and_exchanges = list()
+        non_common_stock_tickers = list()
         try:
             for exchange in self.config.exchanges:
                 eps_dir = os.path.join(self.config.eps_dir, exchange)
-                for filename in os.listdir(eps_dir):
+                sales_dir = os.path.join(self.config.sales_dir, exchange)
+                balance_sheet_dir = os.path.join(self.config.balance_sheet_dir, exchange)
+                if self.config.ENV != "DEV":
+                    def read_filenames_from_gcs(directory: str) -> List[str]:
+                        """Read filenames from GCS bucket."""
+                        client = storage.Client()
+                        bucket = client.bucket(self.config.data_bucket_name)
+                        blobs = bucket.list_blobs(prefix=directory)
+                        filepaths = [blob.name for blob in blobs]
+                        logger.info(f"Found {len(filepaths)} filepaths in {directory}")
+                        filenames = [filepath.split("/")[-1] for filepath in filepaths if filepath.lower().endswith(".csv")]
+                        logger.info(f"Filenames: {filenames}")
+                        return filenames
+                    eps_filenames = read_filenames_from_gcs(eps_dir)
+                    sales_filenames = read_filenames_from_gcs(sales_dir)
+                    balance_sheet_filenames = read_filenames_from_gcs(balance_sheet_dir)
+                    filenames = list(set(eps_filenames) & set(sales_filenames) & set(balance_sheet_filenames))
+                    logger.info(f"Found {len(filenames)} filenames in {exchange} directory")
+                    logger.info(f"Filenames: {filenames}")
+                else:
+                    # List of filnames that exist in all 3 directories
+                    filenames = list(set(os.listdir(eps_dir)) & set(os.listdir(sales_dir)) & set(os.listdir(balance_sheet_dir)))
+                for filename in filenames:
+                    ticker = filename.upper().split(".")[0]
+                    # if yf_ticker.info.get("marketCap") is None:
+                    #     # Proxy to detemine if the ticker is a common stock
+                    #     non_common_stock_tickers.append(ticker)
+                    #     continue
                     if filename.lower().endswith(".csv"):
-                        tickers_and_exchanges.append((filename.split(".")[0], exchange))
+                        tickers_and_exchanges.append((ticker, exchange))
             # Remove duplicates and also make note of duplicates in the logs
             tickers = pd.Series([t[0] for t in tickers_and_exchanges])
             duplicates = tickers[tickers.duplicated()]
+            logger.info(f"Found {len(non_common_stock_tickers)} non-common stock tickers: {non_common_stock_tickers}")
             for d in duplicates:
                 logger.info(f"Duplicate ticker: {d} - Found {d} in the NASDAQ and NYSE directories")
-        except FileNotFoundError:
-            logger.error(f"EPS directory not found: {self.config.eps_dir}")
+        except FileNotFoundError as e:
+            logger.error(f"Error getting tickers: {e}")
             return []
         return tickers_and_exchanges
     
@@ -209,13 +236,42 @@ class StockDataProcessor:
             eps_path = f"{self.config.eps_dir}/{exchange}/{ticker}.csv"
             sales_path = f"{self.config.sales_dir}/{exchange}/{ticker}.csv"
             balance_sheet_path = f"{self.config.balance_sheet_dir}/{exchange}/{ticker}.csv"
-            
-            eps = pd.read_csv(eps_path)
-            sales = pd.read_csv(sales_path)
-            balance_sheet = pd.read_csv(balance_sheet_path)
 
-            if eps.empty or sales.empty or balance_sheet.empty:
-                logger.warning(f"No EPS, Sales, and/or Balance Sheet data found for {ticker}")
+            if self.config.ENV != "DEV":
+                def _read_csv_from_gcs(path: str) -> pd.DataFrame:
+                    """
+                    Read a CSV into a Pandas DataFrame from GCS at:
+                    {path}
+                    """
+                    if not self.config.data_bucket_name:
+                        raise RuntimeError("Data bucket name is not set in config")
+                    client = storage.Client()
+                    bucket = client.bucket(self.config.data_bucket_name)
+                    blob = bucket.blob(path)
+                    if not blob.exists():
+                        raise FileNotFoundError(f"GCS object not found: {path}")
+                    
+                    data_bytes = blob.download_as_bytes()
+                    return pd.read_csv(io.BytesIO(data_bytes), index_col=0)
+                
+                eps = _read_csv_from_gcs(eps_path)
+                sales = _read_csv_from_gcs(sales_path)
+                balance_sheet = _read_csv_from_gcs(balance_sheet_path)
+                    
+            else:
+                eps = pd.read_csv(eps_path)
+                sales = pd.read_csv(sales_path)
+                balance_sheet = pd.read_csv(balance_sheet_path)
+
+            missing_data = []
+            if eps.empty:
+                missing_data.append("EPS")
+            if sales.empty:
+                missing_data.append("Sales")
+            if balance_sheet.empty:
+                missing_data.append("Balance Sheet")
+            if missing_data:
+                # logger.warning(f"No {', '.join(missing_data)} data found for {ticker}")
                 return None
             
             # Filter data to current date
@@ -246,16 +302,23 @@ class StockDataProcessor:
         """
         try:
             # Run main analysis
-            self.analyzer = StockAnalyzer(ticker, stock_data['eps'], stock_data['sales'], stock_data['balance_sheet'], curr_date)
+            self.analyzer = StockAnalyzer(
+                ticker=ticker,
+                eps_data=stock_data['eps'],
+                sales_data=stock_data['sales'],
+                balance_sheet=stock_data['balance_sheet'],
+                curr_date=curr_date,
+                config=self.config
+            )
             
             # Check if stock meets sell criteria
-            if ticker=="WFRD":
-                pass
+            # if ticker=="WFRD":
+            #     pass
             if self.analyzer.meets_sell_criteria():
                 self.sell_stocks.append(ticker)
             
             # Check if stock meets criteria
-            if not self.analyzer.meets_all_criteria():
+            if not self.analyzer.meets_eps_criteria(min_conditions=4):
                 return None
             
             # Get comprehensive results including supplementary metrics
@@ -286,12 +349,20 @@ class StockDataProcessor:
         
         qualifying_count = 0
         error_count = 0
+
+        non_analyzed_tickers = list()
         
-        for ticker, exchange in tqdm.tqdm(tickers_and_exchanges, desc="Analyzing stocks"):
+        i = 0
+        for ticker, exchange in tqdm.tqdm(tickers_and_exchanges, desc="Analyzing stocks") if self.config.ENV == "DEV" else tickers_and_exchanges:
             try:
+                if self.config.ENV != "DEV":
+                    i += 1
+                    if i % 100 == 0:
+                        logger.info(f"Processed {i} of {len(tickers_and_exchanges)} tickers")
                 stock_data = self.load_stock_data(ticker, exchange, curr_date)
                 
                 if stock_data is None:
+                    non_analyzed_tickers.append(ticker)
                     continue
                 
                 analysis_results = self.analyze_ticker(ticker, stock_data, curr_date)
@@ -304,6 +375,7 @@ class StockDataProcessor:
                 log_error_with_context(logger, e, "ticker processing", ticker)
                 error_count += 1
         
+        logger.info(f"Found {len(non_analyzed_tickers)} non-analyzed tickers: {non_analyzed_tickers}")
         end_time = time.time()
         log_performance(logger, "ticker processing", start_time, end_time, 
                        f"processed {len(tickers_and_exchanges)} tickers, {qualifying_count} qualifying, {error_count} errors")
@@ -377,8 +449,6 @@ class DataExporter:
                     for metric_name, value in metrics.items():
                         output_record[f"{metric_name}"] = value
                 output.append(output_record)
-                # Copy analysis files
-                self._copy_analysis_files(ticker, out_subdir)
                 # If buy action, also render help report into the run directory
                 if action == "buy":
                     try:
@@ -437,7 +507,7 @@ class DataExporter:
             return False
     
     def _copy_analysis_files(self, ticker: str, out_subdir: str) -> None:
-        """Copy analysis files to output directory."""
+        """DEPRICATED - Copy analysis files to output directory."""
         try:
             shutil.copy(f"{self.config.eps_dir}/{ticker}.csv", f"{out_subdir}/{ticker}_eps.csv")
             shutil.copy(f"{self.config.sales_dir}/{ticker}.csv", f"{out_subdir}/{ticker}_sales.csv")
@@ -659,9 +729,13 @@ class StockAnalysisSystem:
         self.firebase_manager = FirebaseManager(config)
         self.data_processor = StockDataProcessor(config)
         # Create a per-run directory using the time when the system starts
-        self.run_dir = os.path.join(self.config.output_dir, f"run_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}")
-        os.makedirs(self.run_dir, exist_ok=True)
-        self.data_exporter = DataExporter(config, run_dir=self.run_dir)
+        if self.config.ENV == "DEV":
+            self.run_dir = os.path.join(self.config.output_dir, f"run_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}")
+            os.makedirs(self.run_dir, exist_ok=True)
+            self.data_exporter = DataExporter(config, run_dir=self.run_dir)
+        else:
+            self.run_dir = None
+            self.data_exporter = DataExporter(config)
         self.db = self.firebase_manager.get_client()
     
     def update_firebase(self, curr_data: Dict[str, Any], curr_date: datetime.datetime) -> List[Dict[str, Any]]:
@@ -684,10 +758,11 @@ class StockAnalysisSystem:
         new_tickers = list(set(curr_data.keys()) - set(old_data.keys()))
         removed_tickers = [s for s in old_data.keys() if s in self.data_processor.sell_stocks]
         
-        # Export data for new tickers (buy)
-        buy_output = self.data_exporter.export_tickers_data(new_tickers, curr_date, curr_data, action="buy")
-        # Export data for removed tickers (sell)
-        sell_output = self.data_exporter.export_tickers_data(removed_tickers, curr_date, old_data, action="sell")
+        if self.config.ENV == "DEV":
+            # Export data for new tickers (buy)
+            buy_output = self.data_exporter.export_tickers_data(new_tickers, curr_date, curr_data, action="buy")
+            # Export data for removed tickers (sell)
+            sell_output = self.data_exporter.export_tickers_data(removed_tickers, curr_date, old_data, action="sell")
         
         # Clear and update Firebase
         self.firebase_manager.clear_collection('active-picks')
@@ -805,7 +880,10 @@ def main():
         system = StockAnalysisSystem(config)
         logger.info("Stock analysis system initialized successfully")
         
-        system.run_historical_analysis()
+        if config.ENV == "DEV":
+            system.run_historical_analysis()
+        else:
+            system.run_analysis(curr_date=datetime.datetime.today())
         
         logger.info("Stock analysis system completed successfully")
         
