@@ -8,10 +8,20 @@ import pandas as pd
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 from google.cloud import storage
+import firebase_admin
+from firebase_admin import credentials, firestore
 
 # Initialize a single Storage client; Cloud Run will reuse the process
 _storage_client = storage.Client()
 _data_bucket_name = os.environ.get("DATA_BUCKET") or "stonks-data-dev"
+
+# Initialize Firebase Admin SDK
+# firebase_admin.delete_app(firebase_admin.get_app())
+firebase_admin.initialize_app(
+	credential = credentials.ApplicationDefault(), 
+	options = {"projectId": "stonks-420620"}
+)
+db = firestore.client(database_id="stonks-prod")
 
 app = Flask(__name__)
 CORS(app, resources={r"/get_*": {"origins": ["http://localhost:5173"]}})
@@ -173,6 +183,14 @@ def get_company_info():
 		"floating_shares": "{:,}".format(yf_ticker.info.get('floatShares')) if yf_ticker.info.get('floatShares') is not None else None,
 	}
 	return jsonify(payload), 200
+
+
+@app.get("/get_current_picks")
+def get_current_picks():
+	active_picks = db.collection('active-picks')
+	docs = active_picks.stream()
+	picks = [doc.id for doc in docs]
+	return jsonify({"picks": picks}), 200
 
 
 def _process_data(earnings: pd.DataFrame, incm_stmt: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:

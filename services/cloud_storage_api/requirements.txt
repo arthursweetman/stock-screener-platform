@@ -4,4 +4,5 @@ google-cloud-storage
 pandas
 flask-cors
 yfinance
-
+firebase-admin
+google-cloud-firestore
