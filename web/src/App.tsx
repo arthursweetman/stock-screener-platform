@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { DataTable } from './components/DataTable'
 import { CompanyInfo } from './components/CompanyInfo'
+import { CurrentPicks } from './components/CurrentPicks'
 
 type Secrets = {
   chart_service_url?: string
@@ -39,7 +40,7 @@ function App() {
 
   // Table fetching is handled by DataTable component now.
 
-  async function fetchChart() {
+  async function fetchChart(forTicker?: string) {
     if (!secrets?.chart_service_url) {
       setError('chart_service_url is missing in secrets.cfg')
       return
@@ -49,7 +50,7 @@ function App() {
     setImgSrc(null)
     // Use <img src> to avoid CORS fetch restrictions; add cache-buster
     const url = new URL(secrets.chart_service_url)
-    const t = ticker.trim()
+    const t = (forTicker ?? ticker).trim()
     if (t) url.searchParams.set('ticker', t)
     url.searchParams.set('period', period)
     url.searchParams.set('interval', interval)
@@ -60,9 +61,19 @@ function App() {
     if (t) setTableTrigger((x) => x + 1)
   }
 
+  function handlePick(t: string) {
+    const up = t.toUpperCase()
+    setTicker(up)
+    fetchChart(up)
+  }
+
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-gray-50 p-6 text-gray-900">
       <div className="w-full max-w-xl text-center">
+        <CurrentPicks
+          baseUrl={secrets?.cloud_storage_url ?? ''}
+          onSelect={handlePick}
+        />
         <CompanyInfo
           baseUrl={secrets?.cloud_storage_url ?? ''}
           ticker={ticker.trim().toUpperCase()}
@@ -134,7 +145,7 @@ function App() {
           </button>
         </div>
         <button
-          onClick={fetchChart}
+          onClick={() => fetchChart()}
           disabled={loading || !secrets}
           className="rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50"
         >
