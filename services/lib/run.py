@@ -48,6 +48,43 @@ class Config:
     chart_service_url: str = secrets["CHART_SERVICE_URL"]
 
 
+class FileManager:
+    """Manages file operations."""
+    
+    def __init__(self, config: Config):
+        """
+        Initialize the file manager.
+        """
+        self.config = config
+        if self.config.ENV != "DEV":
+            self.client = storage.Client()
+            self.bucket = self.client.bucket(self.config.data_bucket_name)
+    
+
+    def listdir(self, directory: str) -> List[str]:
+        """List directory contents in GCS bucket."""
+        if self.config.ENV != "DEV":
+            blobs = self.bucket.list_blobs(prefix=directory)
+            filepaths = [blob.name for blob in blobs]
+            filenames = [filepath.split("/")[-1] for filepath in filepaths if filepath.lower().endswith(".csv")]
+            logger.info(f"Found {len(filenames)} csv files in {directory}")
+            logger.info(f"Filenames: {filenames}")
+            return filenames
+        else:
+            return os.listdir(directory)
+
+    def read_csv(self, filepath: str) -> pd.DataFrame:
+        """Read a CSV file from GCS bucket."""
+        if self.config.ENV != "DEV":
+            blob = self.bucket.blob(filepath)
+            if not blob.exists():
+                raise FileNotFoundError(f"GCS object not found: {filepath}")
+            data_bytes = blob.download_as_bytes()
+            return pd.read_csv(io.BytesIO(data_bytes), index_col=0)
+        else:
+            return pd.read_csv(filepath)
+    
+
 class FirebaseManager:
     """Manages Firebase/Firestore connections and operations."""
     
@@ -171,6 +208,7 @@ class StockDataProcessor:
             config: Configuration object
         """
         self.config = config
+        self.fm = FileManager(config)
     
     def get_tickers(self) -> List[Tuple[str, str]]:
         """Get list of available tickers from EPS directory."""
@@ -181,26 +219,13 @@ class StockDataProcessor:
                 eps_dir = os.path.join(self.config.eps_dir, exchange)
                 sales_dir = os.path.join(self.config.sales_dir, exchange)
                 balance_sheet_dir = os.path.join(self.config.balance_sheet_dir, exchange)
-                if self.config.ENV != "DEV":
-                    def read_filenames_from_gcs(directory: str) -> List[str]:
-                        """Read filenames from GCS bucket."""
-                        client = storage.Client()
-                        bucket = client.bucket(self.config.data_bucket_name)
-                        blobs = bucket.list_blobs(prefix=directory)
-                        filepaths = [blob.name for blob in blobs]
-                        logger.info(f"Found {len(filepaths)} filepaths in {directory}")
-                        filenames = [filepath.split("/")[-1] for filepath in filepaths if filepath.lower().endswith(".csv")]
-                        logger.info(f"Filenames: {filenames}")
-                        return filenames
-                    eps_filenames = read_filenames_from_gcs(eps_dir)
-                    sales_filenames = read_filenames_from_gcs(sales_dir)
-                    balance_sheet_filenames = read_filenames_from_gcs(balance_sheet_dir)
-                    filenames = list(set(eps_filenames) & set(sales_filenames) & set(balance_sheet_filenames))
-                    logger.info(f"Found {len(filenames)} filenames in {exchange} directory")
-                    logger.info(f"Filenames: {filenames}")
-                else:
-                    # List of filnames that exist in all 3 directories
-                    filenames = list(set(os.listdir(eps_dir)) & set(os.listdir(sales_dir)) & set(os.listdir(balance_sheet_dir)))
+                filenames = list(
+                    set(self.fm.listdir(eps_dir)) & 
+                    set(self.fm.listdir(sales_dir)) & 
+                    set(self.fm.listdir(balance_sheet_dir))
+                )
+                logger.info(f"Found {len(filenames)} filenames in {exchange} directory")
+                logger.info(f"Filenames: {filenames}")
                 for filename in filenames:
                     ticker = filename.upper().split(".")[0]
                     # if yf_ticker.info.get("marketCap") is None:
@@ -237,31 +262,9 @@ class StockDataProcessor:
             sales_path = f"{self.config.sales_dir}/{exchange}/{ticker}.csv"
             balance_sheet_path = f"{self.config.balance_sheet_dir}/{exchange}/{ticker}.csv"
 
-            if self.config.ENV != "DEV":
-                def _read_csv_from_gcs(path: str) -> pd.DataFrame:
-                    """
-                    Read a CSV into a Pandas DataFrame from GCS at:
-                    {path}
-                    """
-                    if not self.config.data_bucket_name:
-                        raise RuntimeError("Data bucket name is not set in config")
-                    client = storage.Client()
-                    bucket = client.bucket(self.config.data_bucket_name)
-                    blob = bucket.blob(path)
-                    if not blob.exists():
-                        raise FileNotFoundError(f"GCS object not found: {path}")
-                    
-                    data_bytes = blob.download_as_bytes()
-                    return pd.read_csv(io.BytesIO(data_bytes), index_col=0)
-                
-                eps = _read_csv_from_gcs(eps_path)
-                sales = _read_csv_from_gcs(sales_path)
-                balance_sheet = _read_csv_from_gcs(balance_sheet_path)
-                    
-            else:
-                eps = pd.read_csv(eps_path)
-                sales = pd.read_csv(sales_path)
-                balance_sheet = pd.read_csv(balance_sheet_path)
+            eps = self.fm.read_csv(eps_path)
+            sales = self.fm.read_csv(sales_path)
+            balance_sheet = self.fm.read_csv(balance_sheet_path)
 
             missing_data = []
             if eps.empty:
@@ -880,10 +883,7 @@ def main():
         system = StockAnalysisSystem(config)
         logger.info("Stock analysis system initialized successfully")
         
-        if config.ENV == "DEV":
-            system.run_historical_analysis()
-        else:
-            system.run_analysis(curr_date=datetime.datetime.today())
+        system.run_historical_analysis()
         
         logger.info("Stock analysis system completed successfully")
         
