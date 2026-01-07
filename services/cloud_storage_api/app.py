@@ -222,6 +222,22 @@ def get_current_picks_with_data():
 		"tickers_w_rs_score": tickers_w_rs_score
 	}), 200
 
+@app.get("/get_institutional_ownership")
+def get_institutional_ownership():
+	ticker = request.args.get("ticker", "").strip().upper()
+	if not ticker:
+		return jsonify({"error": "query parameter 'ticker' is required"}), 400
+	yf_ticker = yf.Ticker(ticker)
+	institutional_holders = yf_ticker.institutional_holders
+	# Make data easy to read
+	institutional_holders['Date Reported'] = institutional_holders['Date Reported'].dt.strftime('%Y-%m-%d')
+	institutional_holders['pctHeld'] = round(institutional_holders['pctHeld'], 2)
+	institutional_holders['pctChange'] = round(institutional_holders['pctChange'], 2)
+	institutional_holders['Shares'] = institutional_holders['Shares'].apply(lambda x: "{:,}".format(x))
+	institutional_holders['Value'] = institutional_holders['Value'].apply(lambda x: "{:,}".format(x))
+	payload = _build_response("INSTITUTIONAL_OWNERSHIP", ticker, "unk", institutional_holders)
+	return jsonify(payload), 200
+
 
 def _process_data(earnings: pd.DataFrame, incm_stmt: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
 	"""Process and clean the EPS and sales data."""
