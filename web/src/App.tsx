@@ -187,6 +187,13 @@ function App() {
           endpoint="/get_annual_earnings"
           trigger={tableTrigger}
         />
+        <DataTable
+          title="Institutional Holders"
+          baseUrl={secrets?.cloud_storage_url ?? ''}
+          ticker={ticker.trim().toUpperCase()}
+          endpoint="/get_institutional_ownership"
+          trigger={tableTrigger}
+        />
       </div>
     </div>
   )
