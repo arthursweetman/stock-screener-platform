@@ -24,7 +24,13 @@ firebase_admin.initialize_app(
 db = firestore.client(database_id="stonks-prod")
 
 app = Flask(__name__)
-CORS(app, resources={r"/get_*": {"origins": ["http://localhost:5173"]}})
+CORS(app, resources={r"/get_*": {
+		"origins": [
+			"http://localhost:5173",
+			"http://192.168.56.1:5173",
+			"http://192.168.2.2:5173",
+			"http://192.168.1.251:5173"
+		]}})
 
 
 @app.get("/healthz")
@@ -191,6 +197,30 @@ def get_current_picks():
 	docs = active_picks.stream()
 	picks = [doc.id for doc in docs]
 	return jsonify({"picks": picks}), 200
+
+@app.get("/get_current_picks_with_data")
+def get_current_picks_with_data():
+	active_picks = db.collection('active-picks')
+	docs = active_picks.stream()
+	picks = {doc.id: doc.to_dict() for doc in docs}
+
+	# Add number of passed conditions besides rs_score
+	for ticker, data in picks.items():
+		if 'conditions_df' in data and isinstance(data['conditions_df'], dict):
+			# Exclude 'rs_score' from the conditions count if present
+			num_conditions = sum(
+				val for key, val in data['conditions_df'].items() if key != 'rs_score'
+			)
+			picks[ticker]['num_passed_conditions'] = num_conditions
+	
+	tickers_w_5_conditions = [ticker for ticker, data in picks.items() if data['num_passed_conditions'] >= 5]
+	tickers_w_4_conditions = [ticker for ticker, data in picks.items() if data['num_passed_conditions'] == 4]
+	tickers_w_rs_score = [ticker for ticker, data in picks.items() if data['conditions_df']['rs_score'] == True]
+	return jsonify({
+		"tickers_w_5_conditions": tickers_w_5_conditions, 
+		"tickers_w_4_conditions": tickers_w_4_conditions, 
+		"tickers_w_rs_score": tickers_w_rs_score
+	}), 200
 
 
 def _process_data(earnings: pd.DataFrame, incm_stmt: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
