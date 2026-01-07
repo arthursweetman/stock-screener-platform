@@ -6,10 +6,12 @@ interface CurrentPicksProps {
   endpoint?: string
 }
 
-export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks' }: CurrentPicksProps) {
+export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks_with_data' }: CurrentPicksProps) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [tickers, setTickers] = useState<string[]>([])
+  const [five, setFive] = useState<string[]>([])
+  const [four, setFour] = useState<string[]>([])
+  const [rsSet, setRsSet] = useState<Set<string>>(new Set())
 
   useEffect(() => {
     const controller = new AbortController()
@@ -21,7 +23,9 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
       }
       setLoading(true)
       setError(null)
-      setTickers([])
+      setFive([])
+      setFour([])
+      setRsSet(new Set())
       try {
         const base = baseUrl.replace(/\/+$/, '')
         const url = new URL(base + endpoint)
@@ -31,11 +35,20 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
           signal: controller.signal,
         })
         if (!res.ok) throw new Error(`Request failed (${res.status})`)
-        const json = (await res.json()) as { picks?: unknown }
-        const arr = Array.isArray((json as any).picks) ? ((json as any).picks as any[]) : []
-        const keys = arr.map((v) => String(v).toUpperCase())
+        const json = (await res.json()) as {
+          tickers_w_5_conditions?: unknown
+          tickers_w_4_conditions?: unknown
+          tickers_w_rs_score?: unknown
+        }
+        const toUpperArray = (v: unknown) =>
+          Array.isArray(v) ? v.map((x) => String(x).toUpperCase()) : []
+        const fiveArr = toUpperArray(json.tickers_w_5_conditions)
+        const fourArr = toUpperArray(json.tickers_w_4_conditions)
+        const rsArr = toUpperArray(json.tickers_w_rs_score)
         if (isActive && !controller.signal.aborted) {
-          setTickers(keys)
+          setFive(fiveArr)
+          setFour(fourArr)
+          setRsSet(new Set(rsArr))
         }
       } catch (e: any) {
         if (controller.signal.aborted) return
@@ -56,19 +69,54 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
       <h2 className="mb-2 text-lg font-semibold">Current Picks</h2>
       {loading && <div className="text-sm text-gray-600">Loading picks…</div>}
       {error && <div className="text-sm text-red-600">{error}</div>}
-      {tickers.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {tickers.map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => onSelect(t)}
-              className="rounded border px-3 py-1 text-sm bg-white hover:bg-gray-50"
-              aria-label={`Select ${t}`}
-            >
-              {t}
-            </button>
-          ))}
+      {(five.length > 0 || four.length > 0) && (
+        <div className="space-y-3">
+          {five.length > 0 && (
+            <div>
+              <div className="mb-1 text-sm font-medium text-gray-700">5 Conditions</div>
+              <div className="flex flex-wrap gap-2">
+                {five.map((t) => {
+                  const highlight = rsSet.has(t)
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => onSelect(t)}
+                      className={`rounded border px-3 py-1 text-sm ${
+                        highlight ? 'bg-green-50 border-green-300' : 'bg-white hover:bg-gray-50'
+                      }`}
+                      aria-label={`Select ${t}`}
+                    >
+                      {t}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+          {four.length > 0 && (
+            <div>
+              <div className="mb-1 text-sm font-medium text-gray-700">4 Conditions</div>
+              <div className="flex flex-wrap gap-2">
+                {four.map((t) => {
+                  const highlight = rsSet.has(t)
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => onSelect(t)}
+                      className={`rounded border px-3 py-1 text-sm ${
+                        highlight ? 'bg-green-50 border-green-300' : 'bg-white hover:bg-gray-50'
+                      }`}
+                      aria-label={`Select ${t}`}
+                    >
+                      {t}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
