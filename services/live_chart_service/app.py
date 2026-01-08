@@ -128,7 +128,18 @@ def chart():
     else:
         for ax in axes:
             ax.xaxis.set_major_locator(mticker.MaxNLocator(nbins=16))
+    axes[4].yaxis.set_minor_locator(mticker.MaxNLocator(nbins=8))  # Axis 4 is the main plot - Set number of minor ticks
 
+    # Prepare the formatter for the y-axis ticks (no scientific notation)
+    formatter = mticker.ScalarFormatter()
+    formatter.set_scientific(False)
+
+    # Apply the formatter for major and/or minor ticks (no scientific notation)
+    # axes[4].yaxis.set_major_formatter(formatter)  # Axis 4 is the main plot
+    axes[0].yaxis.set_minor_formatter(formatter)  # Axis 0 is the SPY plot
+    axes[4].yaxis.set_minor_formatter(formatter)  # Axis 4 is the main plot
+
+    # Prepare the figure for saving
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=150, bbox_inches="tight")
     buf.seek(0)
