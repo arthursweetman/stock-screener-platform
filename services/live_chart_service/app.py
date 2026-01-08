@@ -6,6 +6,8 @@ import mplfinance as mpf
 import numpy as np
 from google.cloud import storage
 import matplotlib
+import matplotlib.ticker as mticker
+import matplotlib.dates as mdates
 matplotlib.use("Agg")
 
 # Initialize a single Storage client; Cloud Run will reuse the process
@@ -100,7 +102,7 @@ def chart():
         adps.append(mpf.make_addplot(data['reportedEPS'], type="scatter", panel=2, color="gray", yscale="log", secondary_y=False))
         adps.append(mpf.make_addplot(data['eps_interpolated'], type="line", panel=2, color="gray", yscale="log", secondary_y=False))
     # Plot the chart
-    fig, _ = mpf.plot(data, type="ohlc", mav=10, volume=True, addplot=adps, 
+    fig, axes = mpf.plot(data, type="ohlc", mav=10, volume=True, addplot=adps, 
         main_panel=2,
         volume_panel=3,
         figscale=3, 
@@ -109,8 +111,23 @@ def chart():
         volume_yscale="log",
         panel_ratios=(.75,.5,2,.5),
         figratio = (1,1.5),
-        returnfig=True
+        returnfig=True,
+        show_nontrading=True  # Needs to be True for the x-axis month formatting to work
     )
+
+    # Increase x-axis tick density; if the period is yearly, align ticks to month starts
+    period_str = str(period)
+    if period_str.endswith("y") and period_str[:-1].isdigit():
+        years = max(1, int(period_str[:-1]))
+        month_interval = max(1, years)  # 1y -> 1 month, 2y -> 2 months, etc.
+        month_locator = mdates.MonthLocator(interval=month_interval, bymonthday=1)
+        month_formatter = mdates.DateFormatter("%Y-%m-%d")
+        for ax in axes:
+            ax.xaxis.set_major_locator(month_locator)
+            ax.xaxis.set_major_formatter(month_formatter)
+    else:
+        for ax in axes:
+            ax.xaxis.set_major_locator(mticker.MaxNLocator(nbins=16))
 
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=150, bbox_inches="tight")
@@ -120,6 +137,7 @@ def chart():
     resp.headers["Cache-Control"] = "no-store"  # always fresh on reload
     return resp
 
+
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", "8080"))
+    port = int(os.environ.get("PORT", "8081"))
     app.run(host="0.0.0.0", port=port)
