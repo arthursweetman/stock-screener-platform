@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { DataTable } from './components/DataTable'
 import { CompanyInfo } from './components/CompanyInfo'
 import { CurrentPicks } from './components/CurrentPicks'
+import ImageViewer from './components/ImageViewer.tsx'
 
 type Secrets = {
   chart_service_url?: string
@@ -19,6 +20,7 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [tableTrigger, setTableTrigger] = useState(0)
+  const [viewerOpen, setViewerOpen] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -157,6 +159,7 @@ function App() {
             <img
               src={imgSrc}
               alt="Chart"
+              onClick={() => setViewerOpen(true)}
               onLoad={() => {
                 setImgLoading(false)
                 setLoading(false)
@@ -166,9 +169,12 @@ function App() {
                 setLoading(false)
                 setError('Failed to load chart image')
               }}
-              className="mx-auto max-h-[70vh] w-auto rounded border bg-white shadow"
+              className="mx-auto max-h-[70vh] w-auto cursor-zoom-in rounded border bg-white shadow"
             />
           </div>
+        )}
+        {viewerOpen && imgSrc && (
+          <ImageViewer open={viewerOpen} src={imgSrc} alt="Chart" onClose={() => setViewerOpen(false)} />
         )}
         {!secrets && !error && (
           <div className="mt-4 text-sm text-gray-600">Loading configuration…</div>
