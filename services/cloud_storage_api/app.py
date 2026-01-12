@@ -216,10 +216,12 @@ def get_current_picks_with_data():
 	tickers_w_5_conditions = [ticker for ticker, data in picks.items() if data['num_passed_conditions'] >= 5]
 	tickers_w_4_conditions = [ticker for ticker, data in picks.items() if data['num_passed_conditions'] == 4]
 	tickers_w_rs_score = [ticker for ticker, data in picks.items() if data['conditions_df']['rs_score'] == True]
+	tickers_w_sales_growth = [ticker for ticker, data in picks.items() if data['sales_metrics']['4q_sales_growth'][-1] >= 0.15]
 	return jsonify({
 		"tickers_w_5_conditions": tickers_w_5_conditions, 
 		"tickers_w_4_conditions": tickers_w_4_conditions, 
-		"tickers_w_rs_score": tickers_w_rs_score
+		"tickers_w_rs_score": tickers_w_rs_score,
+		"tickers_w_sales_growth": tickers_w_sales_growth
 	}), 200
 
 @app.get("/get_institutional_ownership")
