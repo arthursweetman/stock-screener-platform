@@ -68,6 +68,8 @@ def chart():
     spy = hlc(yf.Ticker("SPY").history(period=f"{period}", interval=f"{interval}").loc[:,["Open","High","Low","Close","Volume"]])
     if spy.empty:
         return ("No SPY data", 404)
+    # Align the SPY data to the data index
+    spy = spy.reindex(data.index)
     
     # Calculate RS relative to SPY
     rs = data / spy
