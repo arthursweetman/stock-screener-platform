@@ -12,6 +12,9 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
   const [five, setFive] = useState<string[]>([])
   const [four, setFour] = useState<string[]>([])
   const [rsSet, setRsSet] = useState<Set<string>>(new Set())
+  const [salesSet, setSalesSet] = useState<Set<string>>(new Set())
+  const [highlightRS, setHighlightRS] = useState(true)
+  const [highlightSales, setHighlightSales] = useState(true)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -26,6 +29,7 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
       setFive([])
       setFour([])
       setRsSet(new Set())
+      setSalesSet(new Set())
       try {
         const base = baseUrl.replace(/\/+$/, '')
         const url = new URL(base + endpoint)
@@ -39,16 +43,19 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
           tickers_w_5_conditions?: unknown
           tickers_w_4_conditions?: unknown
           tickers_w_rs_score?: unknown
+          tickers_w_sales_growth?: unknown
         }
         const toUpperArray = (v: unknown) =>
           Array.isArray(v) ? v.map((x) => String(x).toUpperCase()) : []
         const fiveArr = toUpperArray(json.tickers_w_5_conditions)
         const fourArr = toUpperArray(json.tickers_w_4_conditions)
         const rsArr = toUpperArray(json.tickers_w_rs_score)
+        const salesArr = toUpperArray(json.tickers_w_sales_growth)
         if (isActive && !controller.signal.aborted) {
           setFive(fiveArr)
           setFour(fourArr)
           setRsSet(new Set(rsArr))
+          setSalesSet(new Set(salesArr))
         }
       } catch (e: any) {
         if (controller.signal.aborted) return
@@ -66,7 +73,30 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
 
   return (
     <div className="mb-4 w-full text-left">
-      <h2 className="mb-2 text-lg font-semibold">Current Picks</h2>
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="text-lg font-semibold">Current Picks</h2>
+        <div className="flex items-center gap-2 text-sm">
+          <span className="text-gray-700">Highlight:</span>
+          <button
+            type="button"
+            onClick={() => setHighlightRS((v) => !v)}
+            className={`rounded border px-2 py-1 ${highlightRS ? 'bg-green-50 border-green-300' : 'bg-white hover:bg-gray-50'}`}
+            aria-pressed={highlightRS}
+            aria-label="Toggle RS Score highlighting"
+          >
+            RS Score
+          </button>
+          <button
+            type="button"
+            onClick={() => setHighlightSales((v) => !v)}
+            className={`rounded border px-2 py-1 ${highlightSales ? 'bg-green-50 border-green-300' : 'bg-white hover:bg-gray-50'}`}
+            aria-pressed={highlightSales}
+            aria-label="Toggle Sales Growth highlighting"
+          >
+            Sales Growth
+          </button>
+        </div>
+      </div>
       {loading && <div className="text-sm text-gray-600">Loading picks…</div>}
       {error && <div className="text-sm text-red-600">{error}</div>}
       {(five.length > 0 || four.length > 0) && (
@@ -76,7 +106,7 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
               <div className="mb-1 text-sm font-medium text-gray-700">5 Conditions</div>
               <div className="flex flex-wrap gap-2">
                 {five.map((t) => {
-                  const highlight = rsSet.has(t)
+                  const highlight = (highlightRS && rsSet.has(t)) || (highlightSales && salesSet.has(t))
                   return (
                     <button
                       key={t}
@@ -99,7 +129,7 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
               <div className="mb-1 text-sm font-medium text-gray-700">4 Conditions</div>
               <div className="flex flex-wrap gap-2">
                 {four.map((t) => {
-                  const highlight = rsSet.has(t)
+                  const highlight = (highlightRS && rsSet.has(t)) || (highlightSales && salesSet.has(t))
                   return (
                     <button
                       key={t}
