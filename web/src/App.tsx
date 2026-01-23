@@ -3,6 +3,7 @@ import { DataTable } from './components/DataTable'
 import { CompanyInfo } from './components/CompanyInfo'
 import { CurrentPicks } from './components/CurrentPicks'
 import ImageViewer from './components/ImageViewer.tsx'
+import { MarketAverages } from './components/MarketAverages'
 
 type Secrets = {
   chart_service_url?: string
@@ -72,6 +73,7 @@ function App() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-gray-50 p-6 text-gray-900">
       <div className="w-full max-w-xl text-center">
+        <MarketAverages onSelect={handlePick} />
         <CurrentPicks
           baseUrl={secrets?.cloud_storage_url ?? ''}
           onSelect={handlePick}
@@ -145,7 +147,7 @@ function App() {
           >
             {showEPS ? 'On' : 'Off'}
           </button>
-        </div>
+      </div>
         <button
           onClick={() => fetchChart()}
           disabled={loading || !secrets}
