@@ -101,12 +101,29 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
       {error && <div className="text-sm text-red-600">{error}</div>}
       {(five.length > 0 || four.length > 0) && (
         <div className="space-y-3">
+           {/*
+            Intersection logic:
+            - If both toggles ON: highlight only tickers present in BOTH sets
+            - If one toggle ON: highlight those in that set
+            - If none ON: highlight none
+          */}
+          {(() => {
+            const isHighlighted = (t: string) => {
+              const inRS = rsSet.has(t)
+              const inSales = salesSet.has(t)
+              if (highlightRS && highlightSales) return inRS && inSales
+              if (highlightRS) return inRS
+              if (highlightSales) return inSales
+              return false
+            }
+            return (
+              <>
           {five.length > 0 && (
             <div>
               <div className="mb-1 text-sm font-medium text-gray-700">5 Conditions</div>
               <div className="flex flex-wrap gap-2">
                 {five.map((t) => {
-                  const highlight = (highlightRS && rsSet.has(t)) || (highlightSales && salesSet.has(t))
+                  const highlight = isHighlighted(t)
                   return (
                     <button
                       key={t}
@@ -129,7 +146,7 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
               <div className="mb-1 text-sm font-medium text-gray-700">4 Conditions</div>
               <div className="flex flex-wrap gap-2">
                 {four.map((t) => {
-                  const highlight = (highlightRS && rsSet.has(t)) || (highlightSales && salesSet.has(t))
+                  const highlight = isHighlighted(t)
                   return (
                     <button
                       key={t}
@@ -147,6 +164,9 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
               </div>
             </div>
           )}
+                </>
+              )
+            })()}
         </div>
       )}
     </div>
