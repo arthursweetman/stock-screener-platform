@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { DataTable } from './components/DataTable'
 import { CompanyInfo } from './components/CompanyInfo'
 import { PicksHistory } from './components/PicksHistory'
+import { CurrentPicks } from './components/CurrentPicks'
 import ImageViewer from './components/ImageViewer.tsx'
 import { MarketAverages } from './components/MarketAverages'
 
@@ -75,6 +76,9 @@ function App() {
       <div className="w-full max-w-xl text-center">
         <MarketAverages onSelect={handlePick} />
         <PicksHistory
+          baseUrl={secrets?.cloud_storage_url ?? ''}
+        />
+        <CurrentPicks
           baseUrl={secrets?.cloud_storage_url ?? ''}
           onSelect={handlePick}
         />
