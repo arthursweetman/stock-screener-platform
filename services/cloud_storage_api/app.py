@@ -221,7 +221,8 @@ def get_current_picks_with_data():
 		"tickers_w_5_conditions": tickers_w_5_conditions, 
 		"tickers_w_4_conditions": tickers_w_4_conditions, 
 		"tickers_w_rs_score": tickers_w_rs_score,
-		"tickers_w_sales_growth": tickers_w_sales_growth
+		"tickers_w_sales_growth": tickers_w_sales_growth,
+		"tickers_in_20_perc_of_52_w_high": _get_tickers_in_20_perc_of_52_w_high(tickers=[ticker for ticker, data in picks.items()])
 	}), 200
 
 @app.get("/get_institutional_ownership")
@@ -362,6 +363,18 @@ def _create_annual_eps(earnings: pd.DataFrame) -> None:
 	annual_eps['pct_change'] = _calculate_percentage_change(annual_eps['reportedEPS'])
 	annual_eps = annual_eps.sort_values("year", ascending=False)  # Sort by date (descending) for displaying in UI
 	return annual_eps
+
+def _get_tickers_in_20_perc_of_52_w_high(tickers: list) -> list:
+	"""Get tickers within 20% of 52W high price."""
+	tickers_in_20_perc_of_52_w_high = []
+	for ticker in tickers:
+		print(ticker)
+		yf_ticker = yf.Ticker(ticker)
+		price_history = yf_ticker.history(period="1y", interval="1wk")
+		high_price = price_history['High'].max()
+		if price_history['Close'].iloc[-1] >= high_price * 0.8:
+			tickers_in_20_perc_of_52_w_high.append(ticker)
+	return tickers_in_20_perc_of_52_w_high
 
 if __name__ == "__main__":
 	port = int(os.environ.get("PORT", "8080"))
