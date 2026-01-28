@@ -13,8 +13,10 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
   const [four, setFour] = useState<string[]>([])
   const [rsSet, setRsSet] = useState<Set<string>>(new Set())
   const [salesSet, setSalesSet] = useState<Set<string>>(new Set())
+  const [highSet, setHighSet] = useState<Set<string>>(new Set())
   const [highlightRS, setHighlightRS] = useState(true)
   const [highlightSales, setHighlightSales] = useState(true)
+  const [highlightHigh, setHighlightHigh] = useState(true)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -30,6 +32,7 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
       setFour([])
       setRsSet(new Set())
       setSalesSet(new Set())
+      setHighSet(new Set())
       try {
         const base = baseUrl.replace(/\/+$/, '')
         const url = new URL(base + endpoint)
@@ -44,6 +47,7 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
           tickers_w_4_conditions?: unknown
           tickers_w_rs_score?: unknown
           tickers_w_sales_growth?: unknown
+          tickers_in_20_perc_of_52_w_high?: unknown
         }
         const toUpperArray = (v: unknown) =>
           Array.isArray(v) ? v.map((x) => String(x).toUpperCase()) : []
@@ -51,11 +55,13 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
         const fourArr = toUpperArray(json.tickers_w_4_conditions)
         const rsArr = toUpperArray(json.tickers_w_rs_score)
         const salesArr = toUpperArray(json.tickers_w_sales_growth)
+        const highArr = toUpperArray(json.tickers_in_20_perc_of_52_w_high)
         if (isActive && !controller.signal.aborted) {
           setFive(fiveArr)
           setFour(fourArr)
           setRsSet(new Set(rsArr))
           setSalesSet(new Set(salesArr))
+          setHighSet(new Set(highArr))
         }
       } catch (e: any) {
         if (controller.signal.aborted) return
@@ -95,6 +101,15 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
           >
             Sales Growth
           </button>
+          <button
+            type="button"
+            onClick={() => setHighlightHigh((v) => !v)}
+            className={`rounded border px-2 py-1 ${highlightHigh ? 'bg-green-50 border-green-300' : 'bg-white hover:bg-gray-50'}`}
+            aria-pressed={highlightHigh}
+            aria-label="Toggle 20% of 52W High highlighting"
+          >
+            20% of 52W High
+          </button>
         </div>
       </div>
       {loading && <div className="text-sm text-gray-600">Loading picks…</div>}
@@ -111,10 +126,15 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
             const isHighlighted = (t: string) => {
               const inRS = rsSet.has(t)
               const inSales = salesSet.has(t)
-              if (highlightRS && highlightSales) return inRS && inSales
-              if (highlightRS) return inRS
-              if (highlightSales) return inSales
-              return false
+              const inHigh = highSet.has(t)
+              const enabled = [
+                { on: highlightRS, val: inRS },
+                { on: highlightSales, val: inSales },
+                { on: highlightHigh, val: inHigh },
+              ].filter((x) => x.on)
+              if (enabled.length === 0) return false
+              // intersection across enabled sets
+              return enabled.every((x) => x.val)
             }
             return (
               <>
