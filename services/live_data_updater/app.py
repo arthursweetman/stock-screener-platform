@@ -69,9 +69,12 @@ def get_data_for_ticker(ticker: str, exchange: str) -> Tuple[pd.DataFrame, pd.Da
 	earnings_df = _read_csv_from_gcs(bucket_name, earnings_path)
 	balance_sheet_df = _read_csv_from_gcs(bucket_name, balance_sheet_path)
 	income_statement_df = _read_csv_from_gcs(bucket_name, income_statement_path)
-	if not earnings_df.empty: # If earnings data is found, convert the date columns to datetime
+	if not earnings_df.empty: # If earnings data is found, convert the fiscalDateEnding and reportedDate columns to datetime
 		earnings_df['fiscalDateEnding'] = pd.to_datetime(earnings_df['fiscalDateEnding'], errors='raise')
 		earnings_df['reportedDate'] = pd.to_datetime(earnings_df['reportedDate'], errors='raise')
+		
+	if not income_statement_df.empty: # If income statement data is found, convert the fiscalDateEnding column to datetime
+		income_statement_df['fiscalDateEnding'] = pd.to_datetime(income_statement_df['fiscalDateEnding'], errors='raise')
 
 	return earnings_df, balance_sheet_df, income_statement_df
 
@@ -80,14 +83,8 @@ def get_yf_data_for_ticker(ticker: str) -> pd.DataFrame:
 	"""Return yfinance data for the ticker."""
 	yf_ticker = yf.Ticker(ticker)
 	yf_earnings = yf_ticker.earnings_history.sort_index(ascending=False).reset_index()
+	yf_income_stmt = yf_ticker.quarterly_income_stmt.T.reset_index(names='fiscalDateEnding')
 	
-	if yf_earnings is None or yf_earnings.empty:
-		return pd.DataFrame()
-	
-	yf_earnings['quarter'] = pd.to_datetime(yf_earnings['quarter'], errors='raise')  # Ensure quarter is a datetime object
-	earnings_dates = yf_ticker.earnings_dates.dropna(how="all").reset_index()['Earnings Date'].dt.tz_localize(None)  # Ensure earnings dates are a datetime object (UTC) - For comparison with the quarter column
-	yf_earnings = pd.concat([earnings_dates,yf_earnings])
-
 	def align_dates(yf_earnings):
 		test_df = yf_earnings.loc[~yf_earnings['quarter'].isna()]
 		while not (test_df['Earnings Date'] >= test_df['quarter']).all():
@@ -96,12 +93,57 @@ def get_yf_data_for_ticker(ticker: str) -> pd.DataFrame:
 			if test_df['Earnings Date'].isna().all():
 				raise Exception("Date alignment failed. Check code.")
 		return test_df
+	
+	if ~(yf_earnings is None or yf_earnings.empty):
+		yf_earnings['quarter'] = pd.to_datetime(yf_earnings['quarter'], errors='raise')  # Ensure quarter is a datetime object
+		earnings_dates = yf_ticker.earnings_dates.dropna(how="all").reset_index()['Earnings Date'].dt.tz_localize(None)  # Ensure earnings dates are a datetime object (UTC) - For comparison with the quarter column
+		yf_earnings = pd.concat([earnings_dates,yf_earnings])
 
-	yf_earnings = align_dates(yf_earnings)
-	yf_earnings.columns = ['reportedDate','fiscalDateEnding','reportedEPS','estimatedEPS','surprise','surprisePercentage']
-	yf_earnings = yf_earnings.loc[:,['fiscalDateEnding','reportedDate','reportedEPS','estimatedEPS','surprise','surprisePercentage']]
+		yf_earnings = align_dates(yf_earnings)
+		yf_earnings.columns = ['reportedDate','fiscalDateEnding','reportedEPS','estimatedEPS','surprise','surprisePercentage']
+		yf_earnings = yf_earnings.loc[:,['fiscalDateEnding','reportedDate','reportedEPS','estimatedEPS','surprise','surprisePercentage']]
 
-	return yf_earnings
+	else:
+		yf_earnings = pd.DataFrame()
+
+	if ~(yf_income_stmt is None or yf_income_stmt.empty):
+		yf_cols_to_keep=[
+			'fiscalDateEnding',
+			'Gross Profit',
+			'Total Revenue',
+			'Cost Of Revenue',
+			'Operating Income',
+			'Selling General And Administration',
+			'Research And Development',
+			'Operating Expense',
+			'Pretax Income',
+			'Net Income Continuous Operations',
+			'EBIT',
+			'EBITDA',
+			'Net Income'
+		]
+		cols_to_merge = [
+			'fiscalDateEnding',
+			'grossProfit',
+			'totalRevenue',
+			'costOfRevenue',
+			'operatingIncome',
+			'sellingGeneralAndAdministrative',
+			'researchAndDevelopment',
+			'operatingExpenses',
+			'incomeBeforeTax',
+			'netIncomeFromContinuingOperations',
+			'ebit',
+			'ebitda',
+			'netIncome'
+		]
+		yf_income_stmt['fiscalDateEnding'] = pd.to_datetime(yf_income_stmt['fiscalDateEnding'], errors='raise')  # Ensure fiscalDateEnding is a datetime object
+		yf_to_merge = yf_income_stmt.loc[:,cols_to_keep]
+		yf_to_merge.columns = cols_to_merge
+	else:
+		yf_income_stmt = pd.DataFrame()
+
+	return yf_earnings, yf_income_stmt
 
 
 def merge_earnings(earnings_df: pd.DataFrame, yf_earnings_df: pd.DataFrame) -> pd.DataFrame:
@@ -109,7 +151,34 @@ def merge_earnings(earnings_df: pd.DataFrame, yf_earnings_df: pd.DataFrame) -> p
 		return yf_earnings_df
 	is_new_row = ~(yf_earnings_df['fiscalDateEnding'].isin(earnings_df['fiscalDateEnding']))
 	new_rows = yf_earnings_df.loc[is_new_row]
-	write_to_gcloud = pd.concat([earnings_df, new_rows]).sort_values("fiscalDateEnding", ascending=False).reset_index(drop=True)
+	updated_df = pd.concat([earnings_df, new_rows])
+
+	# Set the fiscalDateEnding column as the index in order to do combine_first operation
+	updated_df = updated_df.set_index('fiscalDateEnding')
+	yf_earnings_df = yf_earnings_df.set_index('fiscalDateEnding')
+	# combine_first operation to fill in any previous null values that are now present in the yf earnings data
+	write_to_gcloud = updated_df.combine_first(yf_earnings_df)
+	# Reset the index and sort the dataframe by fiscalDateEnding in descending order
+	write_to_gcloud = write_to_gcloud.reset_index()
+	write_to_gcloud = write_to_gcloud.sort_values("fiscalDateEnding", ascending=False)
+	return write_to_gcloud
+
+
+def merge_income_statement(income_statement_df: pd.DataFrame, yf_income_statement_df: pd.DataFrame) -> pd.DataFrame:
+	if income_statement_df is None:  # If no income statement data is found, return the yf income statement data without merging
+		return yf_income_statement_df
+	is_new_row = ~(yf_income_statement_df['fiscalDateEnding'].isin(income_statement_df['fiscalDateEnding']))
+	new_rows = yf_income_statement_df.loc[is_new_row]
+	updated_df = pd.concat([income_statement_df, new_rows])
+
+	# Set the fiscalDateEnding column as the index in order to do combine_first operation
+	updated_df = updated_df.set_index('fiscalDateEnding')
+	yf_income_statement_df = yf_income_statement_df.set_index('fiscalDateEnding')
+	# combine_first operation to fill in any previous null values that are now present in the yf income statement data
+	write_to_gcloud = updated_df.combine_first(yf_income_statement_df)
+	# Reset the index and sort the dataframe by fiscalDateEnding in descending order
+	write_to_gcloud = write_to_gcloud.reset_index()
+	write_to_gcloud = write_to_gcloud.sort_values("fiscalDateEnding", ascending=False)
 	return write_to_gcloud
 
 
@@ -148,12 +217,25 @@ def write_data_for_ticker(
 def update_ticker(ticker: str, exchange: str) -> Dict[str, str]:
 	try:
 		earnings_df, balance_sheet_df, income_statement_df = get_data_for_ticker(ticker, exchange)
-		yf_earnings_df = get_yf_data_for_ticker(ticker)
+		yf_earnings_df, yf_income_statement_df = get_yf_data_for_ticker(ticker)
+		status = ""
 		if yf_earnings_df.empty:  # If no earnings data is found, skip the ticker
-			return {"status": "ok - no_earnings_data", "ticker": ticker, "exchange": exchange}
-		updated_earnings_df = merge_earnings(earnings_df, yf_earnings_df)
-		write_data_for_ticker(ticker, earnings_df=updated_earnings_df, exchange=exchange)
-		return {"status": "success", "ticker": ticker, "exchange": exchange}
+			status += "no_earnings_data"
+			updated_earnings_df = None
+		else:
+			updated_earnings_df = merge_earnings(earnings_df, yf_earnings_df)
+		if yf_income_statement_df.empty:  # If no income statement data is found, skip the ticker
+			status += "no_income_statement_data"
+			updated_income_statement_df = None
+		else:
+			updated_income_statement_df = merge_income_statement(income_statement_df, yf_income_statement_df)
+		write_data_for_ticker(
+			ticker,
+			exchange=exchange,
+			earnings_df=updated_earnings_df,
+			income_statement_df=updated_income_statement_df,
+		)
+		return {"status": "success" + (" - " + status if status else ""), "ticker": ticker, "exchange": exchange}
 	except Exception as e:
 		return {"status": "error", "error": str(e), "ticker": ticker, "exchange": exchange}
 
