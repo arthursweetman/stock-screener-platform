@@ -20,7 +20,7 @@ from logging_utils.logging_config import setup_logging, log_performance, log_err
 from google.cloud import storage
 import io
 
-with open("conf/PROD/my_secrets.cfg", "r") as f:
+with open("conf/DEV/my_secrets.cfg", "r") as f:
     secrets = json.load(f)
 
 # Initialize logger
@@ -35,7 +35,7 @@ logging.captureWarnings(True)
 class Config:
     """Configuration settings for the stock analysis system."""
     ENV: str = secrets["ENV"]
-    start_date: datetime.datetime = datetime.datetime.strptime("2025-10-01", "%Y-%m-%d") if ENV == "DEV" else datetime.datetime.today()
+    start_date: datetime.datetime = datetime.datetime.strptime("2025-01-01", "%Y-%m-%d") if ENV == "DEV" else datetime.datetime.today()
     project_id: str = "stonks-420620"
     firestore_db_id: str = "stonks-dev" if ENV == "DEV" else "stonks-prod"
     data_bucket_name: str = os.getenv("DATA_BUCKET") or "stonks-data-dev"
@@ -796,6 +796,27 @@ class StockAnalysisSystem:
             })
         
         return buy_output + sell_output
+
+    def update_firebase_history(self, curr_data: Dict[str, Any], curr_date: datetime.datetime) -> firestore.DocumentReference:
+        """
+        Update Firebase with historical analysis results.
+        
+        Args:
+            curr_data: Current analysis data
+            curr_date: Current analysis date
+        """
+        history = self.db.collection('picks-history')
+        # Omit unnecessary data for efficient Firebase storage
+        data_to_save = {ticker: {
+            'conditions_df':curr_data[ticker]['conditions_df'],
+            '4q_sales_growth':curr_data[ticker]['sales_metrics']['4q_sales_growth'],
+            'roe':curr_data[ticker]['supplementary_metrics']['roe_metrics']['current_roe']
+        } for ticker in curr_data}
+        history.document(curr_date.strftime('%Y-%m-%d')).set({
+            'date': curr_date,
+            'tickers': data_to_save
+        })
+        return history
     
     def run_analysis(self, curr_date: datetime.datetime) -> Dict[str, Any]:
         """
@@ -821,6 +842,8 @@ class StockAnalysisSystem:
         
         # Ensure active picks are cleared at the very beginning of historical analysis
         self.firebase_manager.clear_collection('active-picks')
+        if self.config.ENV == "DEV":
+            self.firebase_manager.clear_collection('picks-history')
 
         while curr_date < datetime.datetime.now():
             # Display current date in console
@@ -839,6 +862,7 @@ class StockAnalysisSystem:
                 
                 # Update Firebase
                 if curr_data:
+                    history = self.update_firebase_history(curr_data, curr_date)  # 
                     new_tickers = self.update_firebase(curr_data, curr_date)
                     total_qualifying_stocks += len(curr_data)
                     logger.info(f"Found {len(curr_data)} qualifying stocks for {curr_date.strftime('%Y-%m-%d')}")
@@ -853,7 +877,7 @@ class StockAnalysisSystem:
                 log_error_with_context(logger, e, "historical analysis", f"date {curr_date.strftime('%Y-%m-%d')}")
             
             # Move to next month
-            curr_date += datetime.timedelta(days=7)
+            curr_date += datetime.timedelta(days=30)
         
         end_time = time.time()
         log_performance(logger, "historical analysis", start_time, end_time, 

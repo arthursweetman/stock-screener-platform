@@ -21,7 +21,7 @@ firebase_admin.initialize_app(
 	credential = credentials.ApplicationDefault(), 
 	options = {"projectId": "stonks-420620"}
 )
-db = firestore.client(database_id="stonks-prod")
+db = firestore.client(database_id="stonks-dev")
 
 app = Flask(__name__)
 CORS(app, resources={r"/get_*": {
@@ -241,6 +241,35 @@ def get_institutional_ownership():
 	payload = _build_response("INSTITUTIONAL_OWNERSHIP", ticker, "unk", institutional_holders)
 	return jsonify(payload), 200
 
+
+@app.get("/get_picks_history")
+def get_picks_history():
+	history = db.collection('picks-history')
+	docs = history.stream()
+	picks_history = {doc.id: doc.to_dict() for doc in docs}
+	cleaned_data = {}
+
+	for date in picks_history.keys():
+		# Add number of passed conditions besides rs_score
+		for ticker, data in picks_history[date]['tickers'].items():
+			if 'conditions_df' in data and isinstance(data['conditions_df'], dict):
+				# Exclude 'rs_score' from the conditions count if present
+				num_conditions = sum(
+					val for key, val in data['conditions_df'].items() if key != 'rs_score'
+				)
+				picks_history[date]['tickers'][ticker]['num_passed_conditions'] = num_conditions
+		tickers_w_5_conditions = [ticker for ticker, data in picks_history[date]['tickers'].items() if data['num_passed_conditions'] >= 5]
+		tickers_w_4_conditions = [ticker for ticker, data in picks_history[date]['tickers'].items() if data['num_passed_conditions'] == 4]
+		tickers_w_rs_score = [ticker for ticker, data in picks_history[date]['tickers'].items() if data['conditions_df']['rs_score'] == True]
+		tickers_w_sales_growth = [ticker for ticker, data in picks_history[date]['tickers'].items() if data['4q_sales_growth'][-1] >= 0.15]
+		cleaned_data[date] = {
+			'tickers': [t for t in picks_history[date]['tickers'].keys()],
+			"tickers_w_sales_growth": tickers_w_sales_growth,
+			"tickers_w_rs_score": tickers_w_rs_score,
+			"tickers_w_5_conditions": tickers_w_5_conditions,
+			"tickers_w_4_conditions": tickers_w_4_conditions
+		}
+	return jsonify(cleaned_data), 200
 
 def _process_data(earnings: pd.DataFrame, incm_stmt: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
 	"""Process and clean the EPS and sales data."""
