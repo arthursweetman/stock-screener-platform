@@ -10,6 +10,7 @@ from flask_cors import CORS
 from google.cloud import storage
 import firebase_admin
 from firebase_admin import credentials, firestore
+import datetime
 
 # Initialize a single Storage client; Cloud Run will reuse the process
 _storage_client = storage.Client()
@@ -222,7 +223,8 @@ def get_current_picks_with_data():
 		"tickers_w_4_conditions": tickers_w_4_conditions, 
 		"tickers_w_rs_score": tickers_w_rs_score,
 		"tickers_w_sales_growth": tickers_w_sales_growth,
-		"tickers_in_20_perc_of_52_w_high": _get_tickers_in_20_perc_of_52_w_high(tickers=[ticker for ticker, data in picks.items()])
+		"tickers_in_20_perc_of_52_w_high": _get_tickers_in_20_perc_of_52_w_high(tickers=[ticker for ticker, data in picks.items()]),
+		"earnings_dates": _get_earnings_dates(tickers=[ticker for ticker, data in picks.items()])
 	}), 200
 
 @app.get("/get_institutional_ownership")
@@ -270,6 +272,28 @@ def get_picks_history():
 			"tickers_w_4_conditions": tickers_w_4_conditions
 		}
 	return jsonify(cleaned_data), 200
+
+def _get_earnings_dates(tickers: list) -> dict:
+	earnings_dates = {}
+	for ticker in tickers:
+		yf_ticker = yf.Ticker(ticker)
+		earnings_date = yf_ticker.calendar.get('Earnings Date', None)
+		if earnings_date is not None:
+			if len(earnings_date) > 0:
+				earnings_date = earnings_date[0]
+				if datetime.date.today() > (earnings_date + datetime.timedelta(days=1)):
+					earnings_date = None
+				# else:
+				# 	earnings_date = earnings_date.strftime('%Y-%m-%d')
+			else:
+				earnings_date = None
+		else:
+			earnings_date = None
+		print(ticker, earnings_date)
+		earnings_dates[ticker] = earnings_date
+	earnings_dates_sorted = {k: v for k, v in sorted(earnings_dates.items(), key=lambda item: item[1] if item[1] is not None else datetime.date.max, reverse=False)}
+	earnings_dates_sorted = {k: v.strftime('%Y-%m-%d') for k, v in earnings_dates_sorted.items() if v is not None}
+	return earnings_dates_sorted
 
 def _process_data(earnings: pd.DataFrame, incm_stmt: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
 	"""Process and clean the EPS and sales data."""
@@ -397,9 +421,11 @@ def _get_tickers_in_20_perc_of_52_w_high(tickers: list) -> list:
 	"""Get tickers within 20% of 52W high price."""
 	tickers_in_20_perc_of_52_w_high = []
 	for ticker in tickers:
-		print(ticker)
+		# print(ticker)
 		yf_ticker = yf.Ticker(ticker)
 		price_history = yf_ticker.history(period="1y", interval="1wk")
+		if price_history.empty:
+			continue
 		high_price = price_history['High'].max()
 		if price_history['Close'].iloc[-1] >= high_price * 0.8:
 			tickers_in_20_perc_of_52_w_high.append(ticker)
