@@ -22,7 +22,7 @@ firebase_admin.initialize_app(
 	credential = credentials.ApplicationDefault(), 
 	options = {"projectId": "stonks-420620"}
 )
-db = firestore.client(database_id="stonks-dev")
+db = firestore.client(database_id="stonks-prod")
 
 app = Flask(__name__)
 CORS(app, resources={r"/get_*": {
