@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { EarningsDatesTable } from './EarningsDatesTable'
 
 interface CurrentPicksProps {
   baseUrl: string
@@ -17,6 +18,7 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
   const [highlightRS, setHighlightRS] = useState(true)
   const [highlightSales, setHighlightSales] = useState(true)
   const [highlightHigh, setHighlightHigh] = useState(true)
+  const [earningsDates, setEarningsDates] = useState<Array<{ ticker: string; earnings_date: string }>>([])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -33,6 +35,7 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
       setRsSet(new Set())
       setSalesSet(new Set())
       setHighSet(new Set())
+      setEarningsDates([])
       try {
         const base = baseUrl.replace(/\/+$/, '')
         const url = new URL(base + endpoint)
@@ -48,6 +51,7 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
           tickers_w_rs_score?: unknown
           tickers_w_sales_growth?: unknown
           tickers_in_20_perc_of_52_w_high?: unknown
+          earnings_dates?: unknown
         }
         const toUpperArray = (v: unknown) =>
           Array.isArray(v) ? v.map((x) => String(x).toUpperCase()) : []
@@ -56,12 +60,21 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
         const rsArr = toUpperArray(json.tickers_w_rs_score)
         const salesArr = toUpperArray(json.tickers_w_sales_growth)
         const highArr = toUpperArray(json.tickers_in_20_perc_of_52_w_high)
+        const earningsRaw = (json as any).earnings_dates
+        let earningsRows: Array<{ ticker: string; earnings_date: string }> = []
+        if (earningsRaw && typeof earningsRaw === 'object') {
+          earningsRows = Object.entries(earningsRaw as Record<string, unknown>).map(([ticker, date]) => ({
+            ticker: String(ticker).toUpperCase(),
+            earnings_date: String(date ?? ''),
+          }))
+        }
         if (isActive && !controller.signal.aborted) {
           setFive(fiveArr)
           setFour(fourArr)
           setRsSet(new Set(rsArr))
           setSalesSet(new Set(salesArr))
           setHighSet(new Set(highArr))
+          setEarningsDates(earningsRows)
         }
       } catch (e: any) {
         if (controller.signal.aborted) return
@@ -189,6 +202,7 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
             })()}
         </div>
       )}
+      <EarningsDatesTable rows={earningsDates} />
     </div>
   )
 }
