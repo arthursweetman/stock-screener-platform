@@ -7,6 +7,7 @@ from google.cloud import storage
 import yfinance as yf
 import requests
 import logging
+import time
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -36,20 +37,20 @@ def _write_csv_to_gcs(df: pd.DataFrame, bucket_name: str, blob_path: str) -> str
 
 
 def get_tickers():
-    """Return the tickers to update. Leave empty for user implementation."""
-    headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.4896.75 Safari/537.36',
-        'Accept': 'application/json'
-    }
-    exchanges = ["nasdaq", "nyse"]
-    tickers = []
-    for exchange in exchanges:
-        ticker_url = f"https://api.nasdaq.com/api/screener/stocks?exchange={exchange}&download=true"
-        response = requests.get(ticker_url, headers=headers)
-        data = response.json()
-        rows = data['data']['rows']
-        tickers.extend([(row['symbol'], exchange) for row in rows])
-    return tickers
+	"""Return the tickers to update. Leave empty for user implementation."""
+	headers = {
+	    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.4896.75 Safari/537.36',
+	    'Accept': 'application/json'
+	}
+	exchanges = ["nasdaq", "nyse"]
+	tickers = []
+	for exchange in exchanges:
+		ticker_url = f"https://api.nasdaq.com/api/screener/stocks?exchange={exchange}&download=true"
+		response = requests.get(ticker_url, headers=headers)
+		data = response.json()
+		rows = data['data']['rows']
+		tickers.extend([(row['symbol'], exchange) for row in rows])
+	return tickers
 
 
 def get_data_for_ticker(ticker: str, exchange: str) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
@@ -58,7 +59,7 @@ def get_data_for_ticker(ticker: str, exchange: str) -> Tuple[pd.DataFrame, pd.Da
 	Configure via environment variables (optional with sensible defaults):
 	- DATA_BUCKET: GCS bucket name (required)
 	"""
-	bucket_name = os.getenv("DATA_BUCKET")
+	bucket_name = os.getenv("DATA_BUCKET") or "stonks-data-dev"
 	if not bucket_name:
 		raise ValueError("Missing required environment variable: DATA_BUCKET")
 
@@ -79,7 +80,7 @@ def get_data_for_ticker(ticker: str, exchange: str) -> Tuple[pd.DataFrame, pd.Da
 	return earnings_df, balance_sheet_df, income_statement_df
 
 
-def get_yf_data_for_ticker(ticker: str) -> pd.DataFrame:
+def get_yf_data_for_ticker(ticker: str) -> (pd.DataFrame, pd.DataFrame):
 	"""Return yfinance data for the ticker."""
 	yf_ticker = yf.Ticker(ticker)
 	yf_earnings = yf_ticker.earnings_history.sort_index(ascending=False).reset_index()
@@ -87,14 +88,14 @@ def get_yf_data_for_ticker(ticker: str) -> pd.DataFrame:
 	
 	def align_dates(yf_earnings):
 		test_df = yf_earnings.loc[~yf_earnings['quarter'].isna()]
-		while not (test_df['Earnings Date'] >= test_df['quarter']).all():
+		while not test_df['Earnings Date'].ge(test_df['quarter']).all():
 			yf_earnings['Earnings Date'] = yf_earnings['Earnings Date'].shift()
 			test_df = yf_earnings.loc[~yf_earnings['quarter'].isna()]
 			if test_df['Earnings Date'].isna().all():
 				raise Exception("Date alignment failed. Check code.")
 		return test_df
 	
-	if ~(yf_earnings is None or yf_earnings.empty):
+	if not (yf_earnings is None or yf_earnings.empty):
 		yf_earnings['quarter'] = pd.to_datetime(yf_earnings['quarter'], errors='raise')  # Ensure quarter is a datetime object
 		earnings_dates = yf_ticker.earnings_dates.dropna(how="all").reset_index()['Earnings Date'].dt.tz_localize(None)  # Ensure earnings dates are a datetime object (UTC) - For comparison with the quarter column
 		yf_earnings = pd.concat([earnings_dates,yf_earnings])
@@ -106,40 +107,23 @@ def get_yf_data_for_ticker(ticker: str) -> pd.DataFrame:
 	else:
 		yf_earnings = pd.DataFrame()
 
-	if ~(yf_income_stmt is None or yf_income_stmt.empty):
-		yf_cols_to_keep=[
-			'fiscalDateEnding',
-			'Gross Profit',
-			'Total Revenue',
-			'Cost Of Revenue',
-			'Operating Income',
-			'Selling General And Administration',
-			'Research And Development',
-			'Operating Expense',
-			'Pretax Income',
-			'Net Income Continuous Operations',
-			'EBIT',
-			'EBITDA',
-			'Net Income'
-		]
-		cols_to_merge = [
-			'fiscalDateEnding',
-			'grossProfit',
-			'totalRevenue',
-			'costOfRevenue',
-			'operatingIncome',
-			'sellingGeneralAndAdministrative',
-			'researchAndDevelopment',
-			'operatingExpenses',
-			'incomeBeforeTax',
-			'netIncomeFromContinuingOperations',
-			'ebit',
-			'ebitda',
-			'netIncome'
-		]
-		yf_income_stmt['fiscalDateEnding'] = pd.to_datetime(yf_income_stmt['fiscalDateEnding'], errors='raise')  # Ensure fiscalDateEnding is a datetime object
-		yf_to_merge = yf_income_stmt.loc[:,cols_to_keep]
-		yf_to_merge.columns = cols_to_merge
+	if not (yf_income_stmt is None or yf_income_stmt.empty):
+		name_map = {
+			'fiscalDateEnding': 'fiscalDateEnding',
+			'Gross Profit': 'grossProfit',
+			'Total Revenue': 'totalRevenue',
+			'Cost Of Revenue': 'costOfRevenue',
+			'Operating Income': 'operatingIncome',
+			'Selling General And Administration': 'sellingGeneralAndAdministrative',
+			'Research And Development': 'researchAndDevelopment',
+			'Operating Expense': 'operatingExpenses',
+			'Pretax Income': 'incomeBeforeTax',
+			'Net Income Continuous Operations': 'netIncomeFromContinuingOperations',
+			'EBIT': 'ebit',
+			'EBITDA': 'ebitda',
+			'Net Income': 'netIncome',
+		}
+		yf_income_stmt.rename(columns=name_map, inplace=True)
 	else:
 		yf_income_stmt = pd.DataFrame()
 
@@ -149,7 +133,7 @@ def get_yf_data_for_ticker(ticker: str) -> pd.DataFrame:
 def merge_earnings(earnings_df: pd.DataFrame, yf_earnings_df: pd.DataFrame) -> pd.DataFrame:
 	if earnings_df is None:  # If no earnings data is found, return the yf earnings data without merging
 		return yf_earnings_df
-	is_new_row = ~(yf_earnings_df['fiscalDateEnding'].isin(earnings_df['fiscalDateEnding']))
+	is_new_row = ~(yf_earnings_df['fiscalDateEnding'].isin(earnings_df.get('fiscalDateEnding', [])))
 	new_rows = yf_earnings_df.loc[is_new_row]
 	updated_df = pd.concat([earnings_df, new_rows])
 
@@ -167,7 +151,7 @@ def merge_earnings(earnings_df: pd.DataFrame, yf_earnings_df: pd.DataFrame) -> p
 def merge_income_statement(income_statement_df: pd.DataFrame, yf_income_statement_df: pd.DataFrame) -> pd.DataFrame:
 	if income_statement_df is None:  # If no income statement data is found, return the yf income statement data without merging
 		return yf_income_statement_df
-	is_new_row = ~(yf_income_statement_df['fiscalDateEnding'].isin(income_statement_df['fiscalDateEnding']))
+	is_new_row = ~(yf_income_statement_df['fiscalDateEnding'].isin(income_statement_df.get('fiscalDateEnding', [])))
 	new_rows = yf_income_statement_df.loc[is_new_row]
 	updated_df = pd.concat([income_statement_df, new_rows])
 
@@ -193,7 +177,7 @@ def write_data_for_ticker(
 
 	Returns a dict of dataset name to gs:// URI for those written.
 	"""
-	bucket_name = os.getenv("DATA_BUCKET")
+	bucket_name = os.getenv("DATA_BUCKET") or "stonks-data-dev"
 	if not bucket_name:
 		raise ValueError("Missing required environment variable: DATA_BUCKET")
 
@@ -216,25 +200,31 @@ def write_data_for_ticker(
 
 def update_ticker(ticker: str, exchange: str) -> Dict[str, str]:
 	try:
+		# s = time.time()
 		earnings_df, balance_sheet_df, income_statement_df = get_data_for_ticker(ticker, exchange)
+		# print(f"GCS data fetch: {round(time.time() - s, 2)} s")
+		# s = time.time()
 		yf_earnings_df, yf_income_statement_df = get_yf_data_for_ticker(ticker)
+		# print(f"yFinance data fetch: {round(time.time() - s, 2)} s")
 		status = ""
 		if yf_earnings_df.empty:  # If no earnings data is found, skip the ticker
-			status += "no_earnings_data"
+			status += "no_earnings_data "
 			updated_earnings_df = None
 		else:
 			updated_earnings_df = merge_earnings(earnings_df, yf_earnings_df)
 		if yf_income_statement_df.empty:  # If no income statement data is found, skip the ticker
-			status += "no_income_statement_data"
+			status += "no_income_statement_data "
 			updated_income_statement_df = None
 		else:
 			updated_income_statement_df = merge_income_statement(income_statement_df, yf_income_statement_df)
+		# s = time.time()
 		write_data_for_ticker(
 			ticker,
 			exchange=exchange,
 			earnings_df=updated_earnings_df,
 			income_statement_df=updated_income_statement_df,
 		)
+		# print(f"GCS data writing: {round(time.time() - s, 2)} s")
 		return {"status": "success" + (" - " + status if status else ""), "ticker": ticker, "exchange": exchange}
 	except Exception as e:
 		return {"status": "error", "error": str(e), "ticker": ticker, "exchange": exchange}
@@ -249,6 +239,9 @@ def entry() -> Dict[str, list]:
 	i = 0
 	for ticker, exchange in tickers:
 		results.append(update_ticker(ticker, exchange))
+		# print(results[-1])
+		if results[-1]['status'] == "error":
+			logger.error(f"Error updating ticker {ticker}: {results[-1]['error']}")
 		i += 1
 		if i % 100 == 0:
 			logger.info(f"Updated {i} of {n} tickers...")
