@@ -25,3 +25,4 @@ dist-ssr
 
 # Local secrets/config
 secrets.cfg
+backup.bat

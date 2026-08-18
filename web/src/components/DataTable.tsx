@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { Card } from './ui/Card'
+import { LoadingSpinner, ErrorMessage, EmptyMessage } from './ui/StatusMessage'
 
 interface DataTableProps {
   title?: string
@@ -95,25 +97,24 @@ export function DataTable({ title = 'Data', baseUrl, ticker, endpoint = '/get_ea
   }, [baseUrl, ticker, endpoint, trigger, params ? JSON.stringify(params) : ''])
 
   return (
-    <div className="mt-8 w-full text-left">
-      <h2 className="mb-3 text-lg font-semibold">{title}</h2>
-      {loading && <div className="text-sm text-gray-600">Loading data…</div>}
-      {error && <div className="text-sm text-red-600">{error}</div>}
+    <Card title={title} className="mt-6 text-left">
+      {loading && <LoadingSpinner label="Loading data…" />}
+      {error && <ErrorMessage message={error} />}
       {columns && rows && rows.length > 0 && (
-        <div className="max-h-[60vh] w-full overflow-x-auto overflow-y-auto rounded border bg-white">
+        <div className="max-h-[60vh] w-full overflow-x-auto overflow-y-auto rounded border">
           <table className="min-w-max w-full divide-y">
-            <thead className="bg-gray-50">
+            <thead className="sticky top-0 z-10 bg-gray-50">
               <tr className="text-left text-sm">
                 {columns.map((h, i) => (
-                  <th key={i} className="whitespace-nowrap px-3 py-2 font-medium">
+                  <th key={i} className="whitespace-nowrap px-3 py-2 font-medium text-gray-700">
                     {h}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y bg-white">
+            <tbody className="divide-y">
               {rows.map((row, rIdx) => (
-                <tr key={rIdx} className="text-sm">
+                <tr key={rIdx} className={`text-sm ${rIdx % 2 === 1 ? 'bg-gray-50/60' : 'bg-white'}`}>
                   {row.map((cell, cIdx) => (
                     <td key={cIdx} className="whitespace-nowrap px-3 py-2">
                       {String(cell)}
@@ -125,10 +126,8 @@ export function DataTable({ title = 'Data', baseUrl, ticker, endpoint = '/get_ea
           </table>
         </div>
       )}
-      {columns && rows && rows.length === 0 && (
-        <div className="text-sm text-gray-600">No data found.</div>
-      )}
-    </div>
+      {columns && rows && rows.length === 0 && <EmptyMessage message="No data found." />}
+    </Card>
   )
 }
 

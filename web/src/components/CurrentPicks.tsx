@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
 import { EarningsDatesTable } from './EarningsDatesTable'
+import { Card } from './ui/Card'
+import { Toggle } from './ui/Toggle'
+import { LoadingSpinner, ErrorMessage } from './ui/StatusMessage'
 
 interface CurrentPicksProps {
   baseUrl: string
@@ -91,42 +94,26 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
   }, [baseUrl, endpoint])
 
   return (
-    <div className="mb-4 w-full text-left">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Current Picks</h2>
-        <div className="flex items-center gap-2 text-sm">
+    <Card
+      className="mb-4 text-left"
+      title="Current Picks"
+      headerExtra={
+        <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-gray-700">Highlight:</span>
-          <button
-            type="button"
-            onClick={() => setHighlightRS((v) => !v)}
-            className={`rounded border px-2 py-1 ${highlightRS ? 'bg-green-50 border-green-300' : 'bg-white hover:bg-gray-50'}`}
-            aria-pressed={highlightRS}
-            aria-label="Toggle RS Score highlighting"
-          >
+          <Toggle active={highlightRS} onClick={() => setHighlightRS((v) => !v)} variant="accent" ariaLabel="Toggle RS Score highlighting">
             RS Score
-          </button>
-          <button
-            type="button"
-            onClick={() => setHighlightSales((v) => !v)}
-            className={`rounded border px-2 py-1 ${highlightSales ? 'bg-green-50 border-green-300' : 'bg-white hover:bg-gray-50'}`}
-            aria-pressed={highlightSales}
-            aria-label="Toggle Sales Growth highlighting"
-          >
+          </Toggle>
+          <Toggle active={highlightSales} onClick={() => setHighlightSales((v) => !v)} variant="accent" ariaLabel="Toggle Sales Growth highlighting">
             Sales Growth
-          </button>
-          <button
-            type="button"
-            onClick={() => setHighlightHigh((v) => !v)}
-            className={`rounded border px-2 py-1 ${highlightHigh ? 'bg-green-50 border-green-300' : 'bg-white hover:bg-gray-50'}`}
-            aria-pressed={highlightHigh}
-            aria-label="Toggle 20% of 52W High highlighting"
-          >
+          </Toggle>
+          <Toggle active={highlightHigh} onClick={() => setHighlightHigh((v) => !v)} variant="accent" ariaLabel="Toggle 20% of 52W High highlighting">
             20% of 52W High
-          </button>
+          </Toggle>
         </div>
-      </div>
-      {loading && <div className="text-sm text-gray-600">Loading picks…</div>}
-      {error && <div className="text-sm text-red-600">{error}</div>}
+      }
+    >
+      {loading && <LoadingSpinner label="Loading picks…" />}
+      {error && <ErrorMessage message={error} />}
       {(five.length > 0 || four.length > 0) && (
         <div className="space-y-3">
            {/*
@@ -203,7 +190,7 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
         </div>
       )}
       <EarningsDatesTable rows={earningsDates} />
-    </div>
+    </Card>
   )
 }
 

@@ -1,3 +1,5 @@
+import { Card } from './ui/Card'
+
 interface MarketAveragesProps {
   onSelect: (ticker: string) => void
 }
@@ -5,22 +7,20 @@ interface MarketAveragesProps {
 export function MarketAverages({ onSelect }: MarketAveragesProps) {
   const indices = ['^GSPC', '^DJI', '^IXIC', '^NYA']
   return (
-    <div className="mb-4 w-full text-left">
-      <h2 className="mb-2 text-lg font-semibold">Market Averages</h2>
+    <Card className="mb-4 text-left" title="Market Averages">
       <div className="flex flex-wrap gap-2">
         {indices.map((t) => (
           <button
             key={t}
             type="button"
             onClick={() => onSelect(t)}
-            className="rounded border px-3 py-1 text-sm bg-white hover:bg-gray-50"
+            className="rounded-full border border-gray-300 px-3 py-1 text-sm text-gray-700 hover:bg-gray-50"
             aria-label={`Select ${t}`}
           >
             {t}
           </button>
         ))}
       </div>
-    </div>
+    </Card>
   )
 }
-

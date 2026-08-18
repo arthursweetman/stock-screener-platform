@@ -5,6 +5,9 @@ import { PicksHistory } from './components/PicksHistory'
 import { CurrentPicks } from './components/CurrentPicks'
 import ImageViewer from './components/ImageViewer.tsx'
 import { MarketAverages } from './components/MarketAverages'
+import { Card } from './components/ui/Card'
+import { Toggle } from './components/ui/Toggle'
+import { LoadingSpinner, ErrorMessage } from './components/ui/StatusMessage'
 
 type Secrets = {
   chart_service_url?: string
@@ -72,8 +75,15 @@ function App() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gray-50 p-6 text-gray-900">
-      <div className="w-full max-w-xl text-center">
+    <div className="min-h-screen bg-gray-50 text-gray-900">
+      <header className="border-b border-gray-200 bg-white">
+        <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-4 sm:px-6">
+          <span className="text-xl font-semibold tracking-tight">📈 Stonks</span>
+          <span className="text-sm text-gray-500">Pick tracking &amp; charts</span>
+        </div>
+      </header>
+
+      <main className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 sm:px-6">
         <MarketAverages onSelect={handlePick} />
         <PicksHistory
           baseUrl={secrets?.cloud_storage_url ?? ''}
@@ -87,104 +97,77 @@ function App() {
           ticker={ticker.trim().toUpperCase()}
           trigger={tableTrigger}
         />
-        <h1 className="mb-6 text-2xl font-semibold">Chart Preview</h1>
-        <div className="mx-auto mb-4 flex max-w-md items-center justify-center gap-3">
-          <label htmlFor="ticker" className="text-sm text-gray-700">
-            Ticker
-          </label>
-          <input
-            id="ticker"
-            type="text"
-            inputMode="text"
-            placeholder="AAPL"
-            value={ticker}
-            onChange={(e) => setTicker(e.target.value.toUpperCase())}
-            className="uppercase rounded border px-3 py-2 text-center"
-            maxLength={16}
-            aria-label="Ticker"
-          />
-        </div>
-        <div className="mx-auto mb-3 flex max-w-xl flex-wrap items-center justify-center gap-2">
-          <span className="text-sm text-gray-700">Period</span>
-          {['5y', '4y', '3y', '2y', '1y', '6mo'].map((p) => (
+
+        <Card title="Chart Preview" className="text-left">
+          <div className="flex flex-col items-center gap-4">
+            <div className="flex items-center gap-3">
+              <label htmlFor="ticker" className="text-sm text-gray-700">
+                Ticker
+              </label>
+              <input
+                id="ticker"
+                type="text"
+                inputMode="text"
+                placeholder="AAPL"
+                value={ticker}
+                onChange={(e) => setTicker(e.target.value.toUpperCase())}
+                className="uppercase rounded border px-3 py-2 text-center"
+                maxLength={16}
+                aria-label="Ticker"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span className="text-sm text-gray-700">Period</span>
+              {['5y', '4y', '3y', '2y', '1y', '6mo'].map((p) => (
+                <Toggle key={p} active={period === p} onClick={() => setPeriod(p)}>
+                  {p}
+                </Toggle>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span className="text-sm text-gray-700">Interval</span>
+              {['1mo', '1wk', '1d'].map((i) => (
+                <Toggle key={i} active={interval === i} onClick={() => setInterval(i)}>
+                  {i}
+                </Toggle>
+              ))}
+              <span className="ml-4 text-sm text-gray-700">Show EPS</span>
+              <Toggle active={showEPS} onClick={() => setShowEPS((v) => !v)} ariaLabel="Toggle EPS overlay">
+                {showEPS ? 'On' : 'Off'}
+              </Toggle>
+            </div>
             <button
-              key={p}
-              type="button"
-              onClick={() => setPeriod(p)}
-              className={`rounded border px-3 py-1 text-sm ${
-                period === p
-                  ? 'border-blue-600 bg-blue-600 text-white'
-                  : 'bg-white text-gray-700 hover:bg-gray-50'
-              }`}
-              aria-pressed={period === p}
+              onClick={() => fetchChart()}
+              disabled={loading || !secrets}
+              className="rounded bg-blue-600 px-4 py-2 text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
             >
-              {p}
+              {loading || imgLoading ? 'Loading…' : 'Load Chart'}
             </button>
-          ))}
-        </div>
-        <div className="mx-auto mb-4 flex max-w-xl flex-wrap items-center justify-center gap-2">
-          <span className="text-sm text-gray-700">Interval</span>
-          {['1mo', '1wk', '1d'].map((i) => (
-            <button
-              key={i}
-              type="button"
-              onClick={() => setInterval(i)}
-              className={`rounded border px-3 py-1 text-sm ${
-                interval === i
-                  ? 'border-blue-600 bg-blue-600 text-white'
-                  : 'bg-white text-gray-700 hover:bg-gray-50'
-              }`}
-              aria-pressed={interval === i}
-            >
-              {i}
-            </button>
-          ))}
-          <span className="ml-4 text-sm text-gray-700">Show EPS</span>
-          <button
-            type="button"
-            onClick={() => setShowEPS((v) => !v)}
-            className={`rounded border px-3 py-1 text-sm ${
-              showEPS ? 'border-blue-600 bg-blue-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'
-            }`}
-            aria-pressed={showEPS}
-            aria-label="Toggle EPS overlay"
-          >
-            {showEPS ? 'On' : 'Off'}
-          </button>
-      </div>
-        <button
-          onClick={() => fetchChart()}
-          disabled={loading || !secrets}
-          className="rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50"
-        >
-          {loading || imgLoading ? 'Loading…' : 'Load Chart'}
-        </button>
-        {error && <div className="mt-4 text-sm text-red-600">{error}</div>}
-        {imgSrc && (
-          <div className="mt-6">
-            <img
-              src={imgSrc}
-              alt="Chart"
-              onClick={() => setViewerOpen(true)}
-              onLoad={() => {
-                setImgLoading(false)
-                setLoading(false)
-              }}
-              onError={() => {
-                setImgLoading(false)
-                setLoading(false)
-                setError('Failed to load chart image')
-              }}
-              className="mx-auto max-h-[70vh] w-auto cursor-zoom-in rounded border bg-white shadow"
-            />
+            {error && <ErrorMessage message={error} />}
+            {imgSrc && (
+              <img
+                src={imgSrc}
+                alt="Chart"
+                onClick={() => setViewerOpen(true)}
+                onLoad={() => {
+                  setImgLoading(false)
+                  setLoading(false)
+                }}
+                onError={() => {
+                  setImgLoading(false)
+                  setLoading(false)
+                  setError('Failed to load chart image')
+                }}
+                className="mx-auto max-h-[70vh] w-auto cursor-zoom-in rounded border bg-white shadow"
+              />
+            )}
+            {viewerOpen && imgSrc && (
+              <ImageViewer open={viewerOpen} src={imgSrc} alt="Chart" onClose={() => setViewerOpen(false)} />
+            )}
+            {!secrets && !error && <LoadingSpinner label="Loading configuration…" />}
           </div>
-        )}
-        {viewerOpen && imgSrc && (
-          <ImageViewer open={viewerOpen} src={imgSrc} alt="Chart" onClose={() => setViewerOpen(false)} />
-        )}
-        {!secrets && !error && (
-          <div className="mt-4 text-sm text-gray-600">Loading configuration…</div>
-        )}
+        </Card>
+
         <DataTable
           title="Quarterly Earnings"
           baseUrl={secrets?.cloud_storage_url ?? ''}
@@ -206,7 +189,7 @@ function App() {
           endpoint="/get_institutional_ownership"
           trigger={tableTrigger}
         />
-      </div>
+      </main>
     </div>
   )
 }

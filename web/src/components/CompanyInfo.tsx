@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { Card } from './ui/Card'
+import { LoadingSpinner, ErrorMessage } from './ui/StatusMessage'
 
 type CompanyInfoData = {
   ticker?: string
@@ -86,12 +88,11 @@ export function CompanyInfo({
   ]
 
   return (
-    <div className="mb-6 w-full text-left">
-      <h2 className="mb-3 text-lg font-semibold">Company Info</h2>
-      {loading && <div className="text-sm text-gray-600">Loading company info…</div>}
-      {error && <div className="text-sm text-red-600">{error}</div>}
+    <Card className="mb-6 text-left" title="Company Info">
+      {loading && <LoadingSpinner label="Loading company info…" />}
+      {error && <ErrorMessage message={error} />}
       {info && (
-        <div className="rounded border bg-white p-4 shadow-sm">
+        <div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {fields.map(({ label, key }) => {
               const value = info[key]
@@ -131,7 +132,7 @@ export function CompanyInfo({
           )}
         </div>
       )}
-    </div>
+    </Card>
   )
 }
 

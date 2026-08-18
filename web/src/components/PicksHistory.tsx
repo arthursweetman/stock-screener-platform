@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Card } from './ui/Card'
+import { Toggle } from './ui/Toggle'
+import { LoadingSpinner, ErrorMessage } from './ui/StatusMessage'
 
 type PicksSnapshot = {
   tickers?: string[]
@@ -117,44 +120,24 @@ export function PicksHistory({ baseUrl, endpoint = '/get_picks_history' }: Picks
   }, [datesLimited, data])
 
   return (
-    <div className="mb-4 w-full text-left">
-      <h2 className="mb-2 text-lg font-semibold">Picks History</h2>
-      {loading && <div className="text-sm text-gray-600">Loading history…</div>}
-      {error && <div className="text-sm text-red-600">{error}</div>}
+    <Card className="mb-4 text-left" title="Picks History">
+      {loading && <LoadingSpinner label="Loading history…" />}
+      {error && <ErrorMessage message={error} />}
       {datesLimited.length > 0 && heatmapTickers.length > 0 && (
-        <div className="mb-4 max-h-[90vh] overflow-auto rounded border bg-white p-3 shadow-sm">
-          <div className="mb-2 text-sm font-medium text-gray-700">Heatmap (last 14 dates)</div>
-          <div className="mb-2 flex items-center gap-2 text-sm">
+        <div className="mb-1 max-h-[90vh] overflow-auto rounded border">
+          <div className="sticky left-0 top-0 z-20 flex flex-wrap items-center gap-2 border-b bg-gray-50 p-2 text-sm">
             <span className="text-gray-700">Filter:</span>
-            <button
-              type="button"
-              onClick={() => setFilterSales((v) => !v)}
-              className={`rounded border px-2 py-1 ${filterSales ? 'bg-blue-50 border-blue-300' : 'bg-white hover:bg-gray-50'}`}
-              aria-pressed={filterSales}
-              aria-label="Filter Sales Growth"
-            >
+            <Toggle active={filterSales} onClick={() => setFilterSales((v) => !v)} ariaLabel="Filter Sales Growth">
               Sales Growth
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilter5((v) => !v)}
-              className={`rounded border px-2 py-1 ${filter5 ? 'bg-blue-50 border-blue-300' : 'bg-white hover:bg-gray-50'}`}
-              aria-pressed={filter5}
-              aria-label="Filter 5 conditions"
-            >
+            </Toggle>
+            <Toggle active={filter5} onClick={() => setFilter5((v) => !v)} ariaLabel="Filter 5 conditions">
               5 Conditions
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilter4((v) => !v)}
-              className={`rounded border px-2 py-1 ${filter4 ? 'bg-blue-50 border-blue-300' : 'bg-white hover:bg-gray-50'}`}
-              aria-pressed={filter4}
-              aria-label="Filter 4 conditions"
-            >
+            </Toggle>
+            <Toggle active={filter4} onClick={() => setFilter4((v) => !v)} ariaLabel="Filter 4 conditions">
               4 Conditions
-            </button>
+            </Toggle>
           </div>
-          <table className="min-w-max border-separate border-spacing-1 text-xs">
+          <table className="min-w-max border-separate border-spacing-1 p-2 text-xs">
             <thead>
               <tr>
                 <th className="px-2 py-1 text-left text-gray-600">Ticker</th>
@@ -206,7 +189,7 @@ export function PicksHistory({ baseUrl, endpoint = '/get_picks_history' }: Picks
           </table>
         </div>
       )}
-    </div>
+    </Card>
   )
 }
 
