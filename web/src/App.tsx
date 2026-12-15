@@ -21,7 +21,6 @@ function App() {
   const [ticker, setTicker] = useState<string>('')
   const [period, setPeriod] = useState<string>('1y')
   const [interval, setInterval] = useState<string>('1d')
-  const [showEPS, setShowEPS] = useState<boolean>(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [tableTrigger, setTableTrigger] = useState(0)
@@ -61,7 +60,6 @@ function App() {
     if (t) url.searchParams.set('ticker', t)
     url.searchParams.set('period', period)
     url.searchParams.set('interval', interval)
-    url.searchParams.set('eps', showEPS ? '1' : '0')
     url.searchParams.set('_', Date.now().toString())
     setImgLoading(true)
     setImgSrc(url.toString())
@@ -131,10 +129,6 @@ function App() {
                   {i}
                 </Toggle>
               ))}
-              <span className="ml-4 text-sm text-gray-700">Show EPS</span>
-              <Toggle active={showEPS} onClick={() => setShowEPS((v) => !v)} ariaLabel="Toggle EPS overlay">
-                {showEPS ? 'On' : 'Off'}
-              </Toggle>
             </div>
             <button
               onClick={() => fetchChart()}
