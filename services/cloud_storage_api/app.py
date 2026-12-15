@@ -4,6 +4,7 @@ import os
 from typing import Dict, Any, Tuple
 import numpy as np
 import yfinance as yf
+from yfinance.exceptions import YFException
 import pandas as pd
 from flask import Flask, jsonify, request
 from flask_cors import CORS
@@ -246,7 +247,9 @@ def get_institutional_ownership():
 
 @app.get("/get_picks_history")
 def get_picks_history():
-	history = db.collection('picks-history')
+	# Picks history is kept in the dev db - manually update - temporary
+	dev_db = firestore.client(database_id="stonks-dev")
+	history = dev_db.collection('picks-history')
 	docs = history.stream()
 	picks_history = {doc.id: doc.to_dict() for doc in docs}
 	cleaned_data = {}
@@ -423,7 +426,15 @@ def _get_tickers_in_20_perc_of_52_w_high(tickers: list) -> list:
 	for ticker in tickers:
 		# print(ticker)
 		yf_ticker = yf.Ticker(ticker)
-		price_history = yf_ticker.history(period="1y", interval="1wk")
+		try:
+			price_history = yf_ticker.history(period="1y", interval="1wk")
+		except YFException as e:
+			# yfinance raises this when a split/dividend falls outside the returned price bars
+			# (e.g. a renamed/delisted ticker with no recent prices). Log it and leave the ticker out.
+			if "out-of-range" not in str(e):
+				raise
+			app.logger.warning(f"Skipping {ticker} in 52w-high check: {e}")
+			continue
 		if price_history.empty:
 			continue
 		high_price = price_history['High'].max()

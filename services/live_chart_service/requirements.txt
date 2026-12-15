@@ -1,6 +1,6 @@
+yfinance==1.4.1
 Flask
 gunicorn
-yfinance
 pandas
 matplotlib
 mplfinance

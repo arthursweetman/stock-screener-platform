@@ -1,4 +1,4 @@
-yfinance
+yfinance==1.4.1
 pandas
 google-cloud-storage
 lxml

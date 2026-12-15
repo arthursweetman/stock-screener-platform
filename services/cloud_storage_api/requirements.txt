@@ -1,8 +1,8 @@
+yfinance==1.4.1
 Flask
 gunicorn
 google-cloud-storage
 pandas
 flask-cors
-yfinance
 firebase-admin
 google-cloud-firestore
