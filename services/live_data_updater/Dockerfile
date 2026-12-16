@@ -1,7 +1,15 @@
-FROM python:3.11-slim
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=8080
+
 WORKDIR /app
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY . .
-# Default for Jobs; Cloud Run Job can override command if needed
+
+COPY job_runner.py .
+COPY app.py .
+
 ENTRYPOINT ["python", "job_runner.py"]

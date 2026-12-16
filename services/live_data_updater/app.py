@@ -124,6 +124,10 @@ def get_yf_data_for_ticker(ticker: str) -> (pd.DataFrame, pd.DataFrame):
 			'Net Income': 'netIncome',
 		}
 		yf_income_stmt.rename(columns=name_map, inplace=True)
+		# Yahoo stopped sending Total Revenue in Dec 2026 (yfinance issue #3095). Per quarter, use it if present,
+		# else grossProfit + costOfRevenue (only when both exist), else Operating Revenue (e.g. banks, REITs).
+		col = lambda name: pd.to_numeric(yf_income_stmt.get(name, pd.Series(index=yf_income_stmt.index, dtype=float)), errors='coerce')
+		yf_income_stmt['totalRevenue'] = col('totalRevenue').fillna(col('grossProfit') + col('costOfRevenue')).fillna(col('Operating Revenue'))
 	else:
 		yf_income_stmt = pd.DataFrame()
 
