@@ -8,13 +8,10 @@ import { MarketAverages } from './components/MarketAverages'
 import { Card } from './components/ui/Card'
 import { Toggle } from './components/ui/Toggle'
 import { ErrorMessage } from './components/ui/StatusMessage'
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL
-const CHART_SERVICE_URL = import.meta.env.VITE_CHART_SERVICE_URL
+import { apiFetch } from './lib/firebase'
 
 function App() {
   const [imgSrc, setImgSrc] = useState<string | null>(null)
-  const [imgLoading, setImgLoading] = useState(false)
   const [ticker, setTicker] = useState<string>('')
   const [period, setPeriod] = useState<string>('1y')
   const [interval, setInterval] = useState<string>('1d')
@@ -26,23 +23,18 @@ function App() {
   // Table fetching is handled by DataTable component now.
 
   async function fetchChart(forTicker?: string) {
-    if (!CHART_SERVICE_URL) {
-      setError('VITE_CHART_SERVICE_URL is missing in .env')
-      return
-    }
     setLoading(true)
     setError(null)
     setImgSrc(null)
-    // Use <img src> to avoid CORS fetch restrictions; add cache-buster
-    const url = new URL(CHART_SERVICE_URL)
     const t = (forTicker ?? ticker).trim()
-    if (t) url.searchParams.set('ticker', t)
-    url.searchParams.set('period', period)
-    url.searchParams.set('interval', interval)
-    url.searchParams.set('_', Date.now().toString())
-    setImgLoading(true)
-    setImgSrc(url.toString())
     if (t) setTableTrigger((x) => x + 1)
+    const params = new URLSearchParams({ period, interval })
+    if (t) params.set('ticker', t)
+    // fetch, not <img src>, so the request can carry the App Check header
+    const res = await apiFetch(`/chart?${params}`).catch(() => null)
+    if (res?.ok) setImgSrc(URL.createObjectURL(await res.blob()))
+    else setError('Failed to load chart image')
+    setLoading(false)
   }
 
   function handlePick(t: string) {
@@ -62,15 +54,9 @@ function App() {
 
       <main className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 sm:px-6">
         <MarketAverages onSelect={handlePick} />
-        {/* <PicksHistory
-          baseUrl={API_BASE_URL}
-        /> */}
-        <CurrentPicks
-          baseUrl={API_BASE_URL}
-          onSelect={handlePick}
-        />
+{/* <PicksHistory /> */}
+        <CurrentPicks onSelect={handlePick} />
         <CompanyInfo
-          baseUrl={API_BASE_URL}
           ticker={ticker.trim().toUpperCase()}
           trigger={tableTrigger}
         />
@@ -114,7 +100,7 @@ function App() {
               disabled={loading}
               className="rounded bg-blue-600 px-4 py-2 text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
             >
-              {loading || imgLoading ? 'Loading…' : 'Load Chart'}
+              {loading ? 'Loading…' : 'Load Chart'}
             </button>
             {error && <ErrorMessage message={error} />}
             {imgSrc && (
@@ -122,15 +108,6 @@ function App() {
                 src={imgSrc}
                 alt="Chart"
                 onClick={() => setViewerOpen(true)}
-                onLoad={() => {
-                  setImgLoading(false)
-                  setLoading(false)
-                }}
-                onError={() => {
-                  setImgLoading(false)
-                  setLoading(false)
-                  setError('Failed to load chart image')
-                }}
                 className="mx-auto max-h-[70vh] w-auto cursor-zoom-in rounded border bg-white shadow"
               />
             )}
@@ -142,21 +119,18 @@ function App() {
 
         <DataTable
           title="Quarterly Earnings"
-          baseUrl={API_BASE_URL}
           ticker={ticker.trim().toUpperCase()}
           endpoint="/get_earnings_processed_data"
           trigger={tableTrigger}
         />
         <DataTable
           title="Annual Earnings"
-          baseUrl={API_BASE_URL}
           ticker={ticker.trim().toUpperCase()}
           endpoint="/get_annual_earnings"
           trigger={tableTrigger}
         />
         <DataTable
           title="Institutional Holders"
-          baseUrl={API_BASE_URL}
           ticker={ticker.trim().toUpperCase()}
           endpoint="/get_institutional_ownership"
           trigger={tableTrigger}

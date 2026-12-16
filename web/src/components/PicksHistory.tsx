@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { apiFetch } from '../lib/firebase'
 import { Card } from './ui/Card'
 import { Toggle } from './ui/Toggle'
 import { LoadingSpinner, ErrorMessage } from './ui/StatusMessage'
@@ -12,11 +13,10 @@ type PicksSnapshot = {
 }
 
 interface PicksHistoryProps {
-  baseUrl: string
   endpoint?: string
 }
 
-export function PicksHistory({ baseUrl, endpoint = '/get_picks_history' }: PicksHistoryProps) {
+export function PicksHistory({ endpoint = '/get_picks_history' }: PicksHistoryProps) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [data, setData] = useState<Record<string, PicksSnapshot>>({})
@@ -28,19 +28,12 @@ export function PicksHistory({ baseUrl, endpoint = '/get_picks_history' }: Picks
     const controller = new AbortController()
     let isActive = true
     async function load() {
-      if (!baseUrl) {
-        setError('VITE_API_BASE_URL is missing in .env')
-        return
-      }
       setLoading(true)
       setError(null)
       setData({})
       try {
-        const base = baseUrl.replace(/\/+$/, '')
-        const url = new URL(base + endpoint)
-        const res = await fetch(url.toString(), {
+        const res = await apiFetch(endpoint, {
           headers: { Accept: 'application/json' },
-          cache: 'no-store',
           signal: controller.signal,
         })
         if (!res.ok) throw new Error(`Request failed (${res.status})`)
@@ -60,7 +53,7 @@ export function PicksHistory({ baseUrl, endpoint = '/get_picks_history' }: Picks
       isActive = false
       controller.abort()
     }
-  }, [baseUrl, endpoint])
+  }, [endpoint])
 
   const dates = useMemo(() => {
     const keys = Object.keys(data || {})

@@ -1,0 +1,10 @@
+{
+  "hosting": {
+    "public": "dist",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "rewrites": [
+      { "source": "/get_*", "run": { "serviceId": "cloud-storage-api", "region": "us-central1" } },
+      { "source": "/chart", "run": { "serviceId": "chart-service", "region": "us-central1" } }
+    ]
+  }
+}

@@ -1,5 +1,7 @@
 import io, os
 from flask import Flask, request, send_file, make_response
+import firebase_admin
+from firebase_admin import app_check
 import yfinance as yf
 import pandas as pd
 import mplfinance as mpf
@@ -10,7 +12,18 @@ import matplotlib.dates as mdates
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+firebase_admin.initialize_app(options={"projectId": "stonks-420620"})
 app = Flask(__name__)
+
+# Only the website (and local dev, via an App Check debug token) gets past this
+@app.before_request
+def require_app_check():
+    if request.path == "/healthz":
+        return None
+    try:
+        app_check.verify_token(request.headers.get("X-Firebase-AppCheck", ""))
+    except Exception:
+        return ("Unauthorized", 401)
 
 @app.get("/healthz")
 def healthz():

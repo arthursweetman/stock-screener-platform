@@ -11,8 +11,8 @@ A stock-screening system on GCP (project `stonks-420620`, region `us-central1`).
   - `main.py` `StockAnalyzer`: EPS condition checks (`meets_eps_criteria(min_conditions=4)`), sell criteria, and price/RS metrics via `utils/price_fundamentals.py`. Importing it fetches 8 years of SPY history at module load.
   - `utils/DataFetcher.py`: one-off bulk historical download from the Alpha Vantage premium API (key in the `ALPHAVANTAGE_API_KEY` env var). `DataUpdater.py` is an empty stub.
 - `live_data_updater/`: a daily Cloud Run Job (`job_runner.py` → `app.entry()`). It pulls recent earnings and income statements from yfinance and merges them into the GCS CSVs. See its README for build, job and scheduler commands. Note: `entry()` currently has a hardcoded ticker list in place of `get_tickers()`.
-- `cloud_storage_api/`: a Flask read API (`/get_*` endpoints, gunicorn via Procfile). It reads GCS CSVs (`DATA_BUCKET`) and Firestore (`FIRESTORE_DB`). CORS allows only the `/get_*` routes from listed local origins.
-- `live_chart_service/`: a Flask `/chart` endpoint that renders price charts. `run.py` embeds its URL (`CHART_SERVICE_URL`) in the HTML reports.
+- `cloud_storage_api/`: a Flask read API (`/get_*` endpoints, gunicorn via Procfile). It reads GCS CSVs (`DATA_BUCKET`) and Firestore (`FIRESTORE_DB`). Every route but `/healthz` requires a Firebase App Check token (`X-Firebase-AppCheck`); successful responses carry `Cache-Control: private, max-age=3600`. The web app reaches it same-origin (Firebase Hosting rewrite / Vite proxy), so there is no CORS.
+- `live_chart_service/`: a Flask `/chart` endpoint that renders price charts, behind the same App Check gate. `run.py` embeds its URL (`CHART_SERVICE_URL`) in the HTML reports.
 - `analysis_output/`: backtest tooling (`simulate_portfolio.py`, notebook). In DEV mode, runs write to `analysis_output/outdata/run_<timestamp>/`.
 
 ## Data layout

@@ -7,10 +7,9 @@ import yfinance as yf
 from yfinance.exceptions import YFException
 import pandas as pd
 from flask import Flask, jsonify, request
-from flask_cors import CORS
 from google.cloud import storage
 import firebase_admin
-from firebase_admin import credentials, firestore
+from firebase_admin import app_check, credentials, firestore
 import datetime
 
 # Initialize a single Storage client; Cloud Run will reuse the process
@@ -26,13 +25,25 @@ firebase_admin.initialize_app(
 db = firestore.client(database_id=os.environ.get("FIRESTORE_DB"))
 
 app = Flask(__name__)
-CORS(app, resources={r"/get_*": {
-		"origins": [
-			"http://localhost:5173",
-			"http://192.168.56.1:5173",
-			"http://192.168.2.2:5173",
-			"http://192.168.1.251:5173"
-		]}})
+
+
+# Only the website (and local dev, via an App Check debug token) gets past this
+@app.before_request
+def require_app_check():
+	if request.path == "/healthz":
+		return None
+	try:
+		app_check.verify_token(request.headers.get("X-Firebase-AppCheck", ""))
+	except Exception:
+		return jsonify({"error": "unauthorized"}), 401
+
+
+# The data changes once a day, so let the browser reuse it for an hour
+@app.after_request
+def cache_successes(response):
+	if response.status_code == 200:
+		response.headers["Cache-Control"] = "private, max-age=3600"
+	return response
 
 
 @app.get("/healthz")

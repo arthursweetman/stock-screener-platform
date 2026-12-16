@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { apiFetch } from '../lib/firebase'
 import { Card } from './ui/Card'
 import { LoadingSpinner, ErrorMessage } from './ui/StatusMessage'
 
@@ -15,14 +16,12 @@ type CompanyInfoData = {
 }
 
 interface CompanyInfoProps {
-  baseUrl: string
   ticker: string
   trigger?: number
   endpoint?: string
 }
 
 export function CompanyInfo({
-  baseUrl,
   ticker,
   trigger = 0,
   endpoint = '/get_company_info',
@@ -35,11 +34,6 @@ export function CompanyInfo({
     const controller = new AbortController()
     let isActive = true
     async function load() {
-      if (!baseUrl) {
-        setInfo(null)
-        setError('VITE_API_BASE_URL is missing in .env')
-        return
-      }
       if (!ticker) {
         setInfo(null)
         setError('Enter a ticker to load company info')
@@ -49,12 +43,10 @@ export function CompanyInfo({
       setError(null)
       setInfo(null)
       try {
-        const base = baseUrl.replace(/\/+$/, '')
-        const url = new URL(base + endpoint)
+        const url = new URL(endpoint, location.origin)
         url.searchParams.set('ticker', ticker.toUpperCase())
-        const res = await fetch(url.toString(), {
+        const res = await apiFetch(url.href, {
           headers: { Accept: 'application/json' },
-          cache: 'no-store',
           signal: controller.signal,
         })
         if (!res.ok) throw new Error(`Request failed (${res.status})`)
@@ -74,7 +66,7 @@ export function CompanyInfo({
       isActive = false
       controller.abort()
     }
-  }, [baseUrl, ticker, trigger, endpoint])
+  }, [ticker, trigger, endpoint])
 
   const fields: Array<{ label: string; key: keyof CompanyInfoData }> = [
     { label: 'Ticker', key: 'ticker' },

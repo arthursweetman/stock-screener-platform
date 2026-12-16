@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react'
 import { EarningsDatesTable } from './EarningsDatesTable'
+import { apiFetch } from '../lib/firebase'
 import { Card } from './ui/Card'
 import { Toggle } from './ui/Toggle'
 import { LoadingSpinner, ErrorMessage } from './ui/StatusMessage'
 
 interface CurrentPicksProps {
-  baseUrl: string
   onSelect: (ticker: string) => void
   endpoint?: string
 }
 
-export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks_with_data' }: CurrentPicksProps) {
+export function CurrentPicks({ onSelect, endpoint = '/get_current_picks_with_data' }: CurrentPicksProps) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [five, setFive] = useState<string[]>([])
@@ -27,10 +27,6 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
     const controller = new AbortController()
     let isActive = true
     async function load() {
-      if (!baseUrl) {
-        setError('VITE_API_BASE_URL is missing in .env')
-        return
-      }
       setLoading(true)
       setError(null)
       setFive([])
@@ -40,11 +36,8 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
       setHighSet(new Set())
       setEarningsDates([])
       try {
-        const base = baseUrl.replace(/\/+$/, '')
-        const url = new URL(base + endpoint)
-        const res = await fetch(url.toString(), {
+        const res = await apiFetch(endpoint, {
           headers: { Accept: 'application/json' },
-          cache: 'no-store',
           signal: controller.signal,
         })
         if (!res.ok) throw new Error(`Request failed (${res.status})`)
@@ -91,7 +84,7 @@ export function CurrentPicks({ baseUrl, onSelect, endpoint = '/get_current_picks
       isActive = false
       controller.abort()
     }
-  }, [baseUrl, endpoint])
+  }, [endpoint])
 
   return (
     <Card

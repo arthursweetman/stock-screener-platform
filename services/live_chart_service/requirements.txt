@@ -4,5 +4,6 @@ gunicorn
 pandas
 matplotlib
 mplfinance
+firebase-admin
 google-cloud-storage
 six

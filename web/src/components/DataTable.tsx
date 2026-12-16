@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react'
+import { apiFetch } from '../lib/firebase'
 import { Card } from './ui/Card'
 import { LoadingSpinner, ErrorMessage, EmptyMessage } from './ui/StatusMessage'
 
 interface DataTableProps {
   title?: string
-  baseUrl: string
   ticker: string
   endpoint?: string
   trigger?: number
   params?: Record<string, string | number | boolean | null | undefined>
 }
 
-export function DataTable({ title = 'Data', baseUrl, ticker, endpoint = '/get_earnings', trigger = 0, params }: DataTableProps) {
+export function DataTable({ title = 'Data', ticker, endpoint = '/get_earnings', trigger = 0, params }: DataTableProps) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [columns, setColumns] = useState<string[] | null>(null)
@@ -21,12 +21,6 @@ export function DataTable({ title = 'Data', baseUrl, ticker, endpoint = '/get_ea
     const controller = new AbortController()
     let isActive = true
     async function load() {
-      if (!baseUrl) {
-        setColumns(null)
-        setRows(null)
-        setError('VITE_API_BASE_URL is missing in .env')
-        return
-      }
       if (!ticker) {
         setColumns(null)
         setRows(null)
@@ -38,8 +32,7 @@ export function DataTable({ title = 'Data', baseUrl, ticker, endpoint = '/get_ea
       setColumns(null)
       setRows(null)
       try {
-        const base = baseUrl.replace(/\/+$/, '')
-        const url = new URL(base + endpoint)
+        const url = new URL(endpoint, location.origin)
         url.searchParams.set('ticker', ticker.toUpperCase())
         if (params) {
           for (const [k, v] of Object.entries(params)) {
@@ -47,9 +40,8 @@ export function DataTable({ title = 'Data', baseUrl, ticker, endpoint = '/get_ea
             url.searchParams.set(k, String(v))
           }
         }
-        const res = await fetch(url.toString(), {
+        const res = await apiFetch(url.href, {
           headers: { Accept: 'application/json' },
-          cache: 'no-store',
           signal: controller.signal,
         })
         if (!res.ok) throw new Error(`Request failed (${res.status})`)
@@ -94,7 +86,7 @@ export function DataTable({ title = 'Data', baseUrl, ticker, endpoint = '/get_ea
       isActive = false
       controller.abort()
     }
-  }, [baseUrl, ticker, endpoint, trigger, params ? JSON.stringify(params) : ''])
+  }, [ticker, endpoint, trigger, params ? JSON.stringify(params) : ''])
 
   return (
     <Card title={title} className="mt-6 text-left">
