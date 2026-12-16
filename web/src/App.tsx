@@ -1,21 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { DataTable } from './components/DataTable'
 import { CompanyInfo } from './components/CompanyInfo'
-import { PicksHistory } from './components/PicksHistory'
+// import { PicksHistory } from './components/PicksHistory'
 import { CurrentPicks } from './components/CurrentPicks'
 import ImageViewer from './components/ImageViewer.tsx'
 import { MarketAverages } from './components/MarketAverages'
 import { Card } from './components/ui/Card'
 import { Toggle } from './components/ui/Toggle'
-import { LoadingSpinner, ErrorMessage } from './components/ui/StatusMessage'
+import { ErrorMessage } from './components/ui/StatusMessage'
 
-type Secrets = {
-  chart_service_url?: string
-  cloud_storage_url?: string
-}
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL
+const CHART_SERVICE_URL = import.meta.env.VITE_CHART_SERVICE_URL
 
 function App() {
-  const [secrets, setSecrets] = useState<Secrets | null>(null)
   const [imgSrc, setImgSrc] = useState<string | null>(null)
   const [imgLoading, setImgLoading] = useState(false)
   const [ticker, setTicker] = useState<string>('')
@@ -26,36 +23,18 @@ function App() {
   const [tableTrigger, setTableTrigger] = useState(0)
   const [viewerOpen, setViewerOpen] = useState(false)
 
-  useEffect(() => {
-    let cancelled = false
-    async function loadSecrets() {
-      try {
-        const res = await fetch('/secrets.cfg', { cache: 'no-store' })
-        if (!res.ok) throw new Error(`Failed to load secrets.cfg (${res.status})`)
-        const json = (await res.json()) as Secrets
-        if (!cancelled) setSecrets(json)
-      } catch (e: any) {
-        if (!cancelled) setError(e?.message ?? 'Failed to load configuration')
-      }
-    }
-    loadSecrets()
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
   // Table fetching is handled by DataTable component now.
 
   async function fetchChart(forTicker?: string) {
-    if (!secrets?.chart_service_url) {
-      setError('chart_service_url is missing in secrets.cfg')
+    if (!CHART_SERVICE_URL) {
+      setError('VITE_CHART_SERVICE_URL is missing in .env')
       return
     }
     setLoading(true)
     setError(null)
     setImgSrc(null)
     // Use <img src> to avoid CORS fetch restrictions; add cache-buster
-    const url = new URL(secrets.chart_service_url)
+    const url = new URL(CHART_SERVICE_URL)
     const t = (forTicker ?? ticker).trim()
     if (t) url.searchParams.set('ticker', t)
     url.searchParams.set('period', period)
@@ -84,14 +63,14 @@ function App() {
       <main className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 sm:px-6">
         <MarketAverages onSelect={handlePick} />
         {/* <PicksHistory
-          baseUrl={secrets?.cloud_storage_url ?? ''}
+          baseUrl={API_BASE_URL}
         /> */}
         <CurrentPicks
-          baseUrl={secrets?.cloud_storage_url ?? ''}
+          baseUrl={API_BASE_URL}
           onSelect={handlePick}
         />
         <CompanyInfo
-          baseUrl={secrets?.cloud_storage_url ?? ''}
+          baseUrl={API_BASE_URL}
           ticker={ticker.trim().toUpperCase()}
           trigger={tableTrigger}
         />
@@ -132,7 +111,7 @@ function App() {
             </div>
             <button
               onClick={() => fetchChart()}
-              disabled={loading || !secrets}
+              disabled={loading}
               className="rounded bg-blue-600 px-4 py-2 text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
             >
               {loading || imgLoading ? 'Loading…' : 'Load Chart'}
@@ -158,27 +137,26 @@ function App() {
             {viewerOpen && imgSrc && (
               <ImageViewer open={viewerOpen} src={imgSrc} alt="Chart" onClose={() => setViewerOpen(false)} />
             )}
-            {!secrets && !error && <LoadingSpinner label="Loading configuration…" />}
           </div>
         </Card>
 
         <DataTable
           title="Quarterly Earnings"
-          baseUrl={secrets?.cloud_storage_url ?? ''}
+          baseUrl={API_BASE_URL}
           ticker={ticker.trim().toUpperCase()}
           endpoint="/get_earnings_processed_data"
           trigger={tableTrigger}
         />
         <DataTable
           title="Annual Earnings"
-          baseUrl={secrets?.cloud_storage_url ?? ''}
+          baseUrl={API_BASE_URL}
           ticker={ticker.trim().toUpperCase()}
           endpoint="/get_annual_earnings"
           trigger={tableTrigger}
         />
         <DataTable
           title="Institutional Holders"
-          baseUrl={secrets?.cloud_storage_url ?? ''}
+          baseUrl={API_BASE_URL}
           ticker={ticker.trim().toUpperCase()}
           endpoint="/get_institutional_ownership"
           trigger={tableTrigger}

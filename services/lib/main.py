@@ -10,15 +10,11 @@ import firebase_admin
 from firebase_admin import credentials, firestore
 import time
 from typing import Tuple, Dict, Any
-import json
 from logging_utils.logging_config import setup_logging
 from utils.price_fundamentals import PriceFundamentals
 
-with open("conf/PROD/my_secrets.cfg", "r") as f:
-    secrets = json.load(f)
-
 # Initialize logger
-logger = setup_logging(log_level="INFO", log_file="logs/stock_analysis.log" if secrets["ENV"] == "DEV" else None)
+logger = setup_logging(log_level="INFO", log_file="logs/stock_analysis.log" if os.getenv("ENV") == "DEV" else None)
 logging.captureWarnings(True)
 
 index_price_data = yf.Ticker("SPY").history(

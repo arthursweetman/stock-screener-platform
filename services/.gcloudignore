@@ -9,9 +9,6 @@
 # Re-include only required paths/files
 !lib
 !lib/**
-!conf
-!conf/PROD
-!conf/PROD/my_secrets.cfg
 !Dockerfile
 !requirements.txt
 

@@ -37,7 +37,7 @@ export function CompanyInfo({
     async function load() {
       if (!baseUrl) {
         setInfo(null)
-        setError('cloud_storage_url missing in secrets.cfg')
+        setError('VITE_API_BASE_URL is missing in .env')
         return
       }
       if (!ticker) {

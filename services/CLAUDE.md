@@ -9,9 +9,9 @@ A stock-screening system on GCP (project `stonks-420620`, region `us-central1`).
 - `lib/`: the main screening job (`stonks-main` Cloud Run Job, root `Dockerfile`).
   - `run.py` is the orchestrator: `Config` → `StockAnalysisSystem` → `StockDataProcessor` (loads CSVs via `FileManager`) → `StockAnalyzer` (in `main.py`) → Firestore writes. `run_historical_analysis()` steps from `Config.start_date` to today in 30-day increments.
   - `main.py` `StockAnalyzer`: EPS condition checks (`meets_eps_criteria(min_conditions=4)`), sell criteria, and price/RS metrics via `utils/price_fundamentals.py`. Importing it fetches 8 years of SPY history at module load.
-  - `utils/DataFetcher.py`: one-off bulk historical download from the Alpha Vantage premium API (key in `conf/DEV/my_secrets.cfg`). `DataUpdater.py` is an empty stub.
+  - `utils/DataFetcher.py`: one-off bulk historical download from the Alpha Vantage premium API (key in the `ALPHAVANTAGE_API_KEY` env var). `DataUpdater.py` is an empty stub.
 - `live_data_updater/`: a daily Cloud Run Job (`job_runner.py` → `app.entry()`). It pulls recent earnings and income statements from yfinance and merges them into the GCS CSVs. See its README for build, job and scheduler commands. Note: `entry()` currently has a hardcoded ticker list in place of `get_tickers()`.
-- `cloud_storage_api/`: a Flask read API (`/get_*` endpoints, gunicorn via Procfile). It reads GCS CSVs and the Firestore `stonks-prod` database (hardcoded). CORS allows only the `/get_*` routes from listed local origins.
+- `cloud_storage_api/`: a Flask read API (`/get_*` endpoints, gunicorn via Procfile). It reads GCS CSVs (`DATA_BUCKET`) and Firestore (`FIRESTORE_DB`). CORS allows only the `/get_*` routes from listed local origins.
 - `live_chart_service/`: a Flask `/chart` endpoint that renders price charts. `run.py` embeds its URL (`CHART_SERVICE_URL`) in the HTML reports.
 - `analysis_output/`: backtest tooling (`simulate_portfolio.py`, notebook). In DEV mode, runs write to `analysis_output/outdata/run_<timestamp>/`.
 
@@ -20,7 +20,7 @@ A stock-screening system on GCP (project `stonks-420620`, region `us-central1`).
 - Firestore collections: `active-picks` (cleared and rewritten on every run), `new-tickers` (buys), `sell-tickers` (sells), `picks-history` (one doc per date, `YYYY-MM-DD`).
 
 ## DEV vs PROD
-- The mode comes from the `ENV` key in `conf/PROD/my_secrets.cfg` (JSON, gitignored), even though the path says PROD. `main.py` and `run.py` open it by relative path, so run from the repo root.
+- Config comes from env vars: `ENV` (`DEV`/`PROD`), `DATA_BUCKET`, `FIRESTORE_DB` (see `.env.example`; `.env` is gitignored).
 - DEV reads local CSVs, uses Firestore DB `stonks-dev`, starts from 2025-01-01, writes logs to `logs/stock_analysis.log`, and exports CSV and HTML help reports (template `lib/resources/help.html`).
 - PROD reads GCS, uses `stonks-prod`, and analyzes today only.
 - Credentials come from Application Default Credentials. For local runs, set `GOOGLE_APPLICATION_CREDENTIALS` to a key JSON.
@@ -34,5 +34,5 @@ Python 3.11 runs in the containers (the Pipfile says 3.12). Each component has i
 - There is no test suite or linter configured. `lib/logging_utils/test_logging.py` is an ad-hoc script.
 
 ## Gotchas
-- The root `Dockerfile` copies only selected files (`main.py`, `run.py`, `logging_utils/`, `utils/price_fundamentals.py`, `conf/PROD/my_secrets.cfg`). A new module imported by the job must be added there.
+- The root `Dockerfile` copies only selected files (`main.py`, `run.py`, `logging_utils/`, `utils/price_fundamentals.py`). A new module imported by the job must be added there.
 - `StockAnalysisSystem.update_firebase` defines `buy_output` and `sell_output` only in DEV, yet returns them unconditionally.

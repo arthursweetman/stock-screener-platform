@@ -16,13 +16,11 @@ There is no test suite configured in this repo. To type-check only, run `npx tsc
 
 ## Runtime configuration
 
-The app is **not** configured via `.env` files at runtime for its main data flows — it fetches
-`public/secrets.cfg` (a local, gitignored JSON file — see `secrets.cfg` for the shape) on startup in
-`App.tsx` to get `chart_service_url` and `cloud_storage_url`. Every data-fetching component receives
-`baseUrl` (from `cloud_storage_url`) as a prop rather than importing a shared client, and builds its
+`App.tsx` reads `VITE_API_BASE_URL` and `VITE_CHART_SERVICE_URL` from `web/.env` (gitignored; see
+`.env.example`). Every data-fetching component receives `baseUrl` (from `VITE_API_BASE_URL`) as a prop rather than importing a shared client, and builds its
 request URL by appending an endpoint path and a `ticker` query param directly.
 
-`src/lib/api.ts` (`ApiClient`, `createUploadSignedUrl`, `listObjects`) and `VITE_API_BASE_URL` are a
+`src/lib/api.ts` (`ApiClient`, `createUploadSignedUrl`, `listObjects`) are a
 **separate**, currently-unused code path used only by `src/pages/ApiExplorer.tsx` and
 `src/pages/StorageManager.tsx` — these pages plus `src/pages/Dashboard.tsx` are wired up with
 `react-router-dom` but are not mounted from `App.tsx`'s actual render tree (which renders the main

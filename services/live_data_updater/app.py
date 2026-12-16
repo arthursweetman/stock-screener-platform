@@ -59,7 +59,7 @@ def get_data_for_ticker(ticker: str, exchange: str) -> Tuple[pd.DataFrame, pd.Da
 	Configure via environment variables (optional with sensible defaults):
 	- DATA_BUCKET: GCS bucket name (required)
 	"""
-	bucket_name = os.getenv("DATA_BUCKET") or "stonks-data-dev"
+	bucket_name = os.getenv("DATA_BUCKET")
 	if not bucket_name:
 		raise ValueError("Missing required environment variable: DATA_BUCKET")
 
@@ -181,7 +181,7 @@ def write_data_for_ticker(
 
 	Returns a dict of dataset name to gs:// URI for those written.
 	"""
-	bucket_name = os.getenv("DATA_BUCKET") or "stonks-data-dev"
+	bucket_name = os.getenv("DATA_BUCKET")
 	if not bucket_name:
 		raise ValueError("Missing required environment variable: DATA_BUCKET")
 

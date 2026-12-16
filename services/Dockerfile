@@ -13,7 +13,6 @@ COPY ./requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy only what the program needs
-COPY conf/PROD/my_secrets.cfg ./conf/PROD/my_secrets.cfg
 COPY lib/main.py ./lib/main.py
 COPY lib/run.py ./lib/run.py
 COPY lib/logging_utils/ ./lib/logging_utils/

@@ -20,13 +20,10 @@ from logging_utils.logging_config import setup_logging, log_performance, log_err
 from google.cloud import storage
 import io
 
-with open("conf/DEV/my_secrets.cfg", "r") as f:
-    secrets = json.load(f)
-
 # Initialize logger
 logger = setup_logging(
     log_level=logging.INFO,
-    log_file="logs/stock_analysis.log" if secrets["ENV"] == "DEV" else None
+    log_file="logs/stock_analysis.log" if os.getenv("ENV") == "DEV" else None
 )
 logging.captureWarnings(True)
 
@@ -34,18 +31,18 @@ logging.captureWarnings(True)
 @dataclass
 class Config:
     """Configuration settings for the stock analysis system."""
-    ENV: str = secrets["ENV"]
+    ENV: str = os.getenv("ENV")
     start_date: datetime.datetime = datetime.datetime.strptime("2025-01-01", "%Y-%m-%d") if ENV == "DEV" else datetime.datetime.today()
     project_id: str = "stonks-420620"
-    firestore_db_id: str = "stonks-dev" if ENV == "DEV" else "stonks-prod"
-    data_bucket_name: str = os.getenv("DATA_BUCKET") or "stonks-data-dev"
+    firestore_db_id: str = os.getenv("FIRESTORE_DB")
+    data_bucket_name: str = os.getenv("DATA_BUCKET")
     eps_dir: str = "lib/resources/input_data/EARNINGS" if ENV == "DEV" else "EARNINGS"
     sales_dir: str = "lib/resources/input_data/INCOME_STATEMENT" if ENV == "DEV" else "INCOME_STATEMENT"
     balance_sheet_dir: str = "lib/resources/input_data/BALANCE_SHEET" if ENV == "DEV" else "BALANCE_SHEET"
     exchanges = ["nasdaq", "nyse"]
     analysis_dir: str = "lib/resources/other_data/analysis" if ENV == "DEV" else None
     output_dir: str = "analysis_output/outdata" if ENV == "DEV" else None
-    chart_service_url: str = secrets["CHART_SERVICE_URL"]
+    chart_service_url: str = "https://chart-service-925862811117.us-central1.run.app/chart?"
 
 
 class FileManager:

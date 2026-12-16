@@ -29,7 +29,7 @@ export function PicksHistory({ baseUrl, endpoint = '/get_picks_history' }: Picks
     let isActive = true
     async function load() {
       if (!baseUrl) {
-        setError('cloud_storage_url missing in secrets.cfg')
+        setError('VITE_API_BASE_URL is missing in .env')
         return
       }
       setLoading(true)

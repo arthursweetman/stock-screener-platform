@@ -24,7 +24,7 @@ export function DataTable({ title = 'Data', baseUrl, ticker, endpoint = '/get_ea
       if (!baseUrl) {
         setColumns(null)
         setRows(null)
-        setError('cloud_storage_url missing in secrets.cfg')
+        setError('VITE_API_BASE_URL is missing in .env')
         return
       }
       if (!ticker) {

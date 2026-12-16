@@ -1,14 +1,11 @@
 import time
 import requests
 import pandas as pd
-import json
 import numpy as np
 import tqdm
 import os
 
-with open("conf/DEV/my_secrets.cfg", "r") as f:
-    secrets = json.load(f)
-    ALPHA_VANTAGE_PREMIUM_API_KEY = secrets["ALPHA_VANTAGE_PREMIUM_API_KEY"]
+ALPHA_VANTAGE_PREMIUM_API_KEY = os.getenv("ALPHAVANTAGE_API_KEY")
 
 
 class DataFetcher():

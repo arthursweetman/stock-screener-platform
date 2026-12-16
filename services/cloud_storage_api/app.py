@@ -15,7 +15,7 @@ import datetime
 
 # Initialize a single Storage client; Cloud Run will reuse the process
 _storage_client = storage.Client()
-_data_bucket_name = os.environ.get("DATA_BUCKET") or "stonks-data-dev"
+_data_bucket_name = os.environ.get("DATA_BUCKET")
 
 # Initialize Firebase Admin SDK
 # firebase_admin.delete_app(firebase_admin.get_app())
@@ -23,7 +23,7 @@ firebase_admin.initialize_app(
 	credential = credentials.ApplicationDefault(), 
 	options = {"projectId": "stonks-420620"}
 )
-db = firestore.client(database_id="stonks-prod")
+db = firestore.client(database_id=os.environ.get("FIRESTORE_DB"))
 
 app = Flask(__name__)
 CORS(app, resources={r"/get_*": {
