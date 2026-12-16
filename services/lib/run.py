@@ -17,8 +17,7 @@ import time
 from typing import Dict, List, Any, Optional, Tuple
 from dataclasses import dataclass
 from logging_utils.logging_config import setup_logging, log_performance, log_error_with_context
-from google.cloud import storage
-import io
+import fsspec
 
 # Initialize logger
 logger = setup_logging(
@@ -35,52 +34,16 @@ class Config:
     start_date: datetime.datetime = datetime.datetime.strptime("2025-01-01", "%Y-%m-%d") if ENV == "DEV" else datetime.datetime.today()
     project_id: str = "stonks-420620"
     firestore_db_id: str = os.getenv("FIRESTORE_DB")
-    data_bucket_name: str = os.getenv("DATA_BUCKET")
-    eps_dir: str = "lib/resources/input_data/EARNINGS" if ENV == "DEV" else "EARNINGS"
-    sales_dir: str = "lib/resources/input_data/INCOME_STATEMENT" if ENV == "DEV" else "INCOME_STATEMENT"
-    balance_sheet_dir: str = "lib/resources/input_data/BALANCE_SHEET" if ENV == "DEV" else "BALANCE_SHEET"
+    # DEV reads a local copy of the bucket (refresh with gcloud storage rsync)
+    data_dir: str = "lib/resources/input_data" if ENV == "DEV" else f"gs://{os.getenv('DATA_BUCKET')}"
+    eps_dir: str = f"{data_dir}/EARNINGS"
+    sales_dir: str = f"{data_dir}/INCOME_STATEMENT"
+    balance_sheet_dir: str = f"{data_dir}/BALANCE_SHEET"
     exchanges = ["nasdaq", "nyse"]
     analysis_dir: str = "lib/resources/other_data/analysis" if ENV == "DEV" else None
     output_dir: str = "analysis_output/outdata" if ENV == "DEV" else None
     chart_service_url: str = "https://chart-service-925862811117.us-central1.run.app/chart?"
 
-
-class FileManager:
-    """Manages file operations."""
-    
-    def __init__(self, config: Config):
-        """
-        Initialize the file manager.
-        """
-        self.config = config
-        if self.config.ENV != "DEV":
-            self.client = storage.Client()
-            self.bucket = self.client.bucket(self.config.data_bucket_name)
-    
-
-    def listdir(self, directory: str) -> List[str]:
-        """List directory contents in GCS bucket."""
-        if self.config.ENV != "DEV":
-            blobs = self.bucket.list_blobs(prefix=directory)
-            filepaths = [blob.name for blob in blobs]
-            filenames = [filepath.split("/")[-1] for filepath in filepaths if filepath.lower().endswith(".csv")]
-            logger.info(f"Found {len(filenames)} csv files in {directory}")
-            logger.info(f"Filenames: {filenames}")
-            return filenames
-        else:
-            return os.listdir(directory)
-
-    def read_csv(self, filepath: str) -> pd.DataFrame:
-        """Read a CSV file from GCS bucket."""
-        if self.config.ENV != "DEV":
-            blob = self.bucket.blob(filepath)
-            if not blob.exists():
-                raise FileNotFoundError(f"GCS object not found: {filepath}")
-            data_bytes = blob.download_as_bytes()
-            return pd.read_csv(io.BytesIO(data_bytes), index_col=0)
-        else:
-            return pd.read_csv(filepath)
-    
 
 class FirebaseManager:
     """Manages Firebase/Firestore connections and operations."""
@@ -205,7 +168,7 @@ class StockDataProcessor:
             config: Configuration object
         """
         self.config = config
-        self.fm = FileManager(config)
+        self.fs, _ = fsspec.core.url_to_fs(config.data_dir)
     
     def get_tickers(self) -> List[Tuple[str, str]]:
         """Get list of available tickers from EPS directory."""
@@ -213,13 +176,11 @@ class StockDataProcessor:
         non_common_stock_tickers = list()
         try:
             for exchange in self.config.exchanges:
-                eps_dir = os.path.join(self.config.eps_dir, exchange)
-                sales_dir = os.path.join(self.config.sales_dir, exchange)
-                balance_sheet_dir = os.path.join(self.config.balance_sheet_dir, exchange)
+                eps_dir = f"{self.config.eps_dir}/{exchange}"
+                sales_dir = f"{self.config.sales_dir}/{exchange}"
+                balance_sheet_dir = f"{self.config.balance_sheet_dir}/{exchange}"
                 filenames = list(
-                    set(self.fm.listdir(eps_dir)) & 
-                    set(self.fm.listdir(sales_dir)) & 
-                    set(self.fm.listdir(balance_sheet_dir))
+                    self._listdir(eps_dir) & self._listdir(sales_dir) & self._listdir(balance_sheet_dir)
                 )
                 logger.info(f"Found {len(filenames)} filenames in {exchange} directory")
                 logger.info(f"Filenames: {filenames}")
@@ -242,6 +203,10 @@ class StockDataProcessor:
             return []
         return tickers_and_exchanges
     
+    def _listdir(self, directory: str) -> set:
+        """Return the file names in a local or gs:// directory."""
+        return {os.path.basename(path) for path in self.fs.ls(directory)}
+    
     def load_stock_data(self, ticker: str, exchange: str, curr_date: datetime.datetime) -> Optional[Dict[str, pd.DataFrame]]:
         """
         Load EPS and sales data for a ticker.
@@ -259,9 +224,9 @@ class StockDataProcessor:
             sales_path = f"{self.config.sales_dir}/{exchange}/{ticker}.csv"
             balance_sheet_path = f"{self.config.balance_sheet_dir}/{exchange}/{ticker}.csv"
 
-            eps = self.fm.read_csv(eps_path)
-            sales = self.fm.read_csv(sales_path)
-            balance_sheet = self.fm.read_csv(balance_sheet_path)
+            eps = pd.read_csv(eps_path, index_col=0)
+            sales = pd.read_csv(sales_path, index_col=0)
+            balance_sheet = pd.read_csv(balance_sheet_path, index_col=0)
 
             missing_data = []
             if eps.empty:

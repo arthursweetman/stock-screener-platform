@@ -16,7 +16,7 @@ A stock-screening system on GCP (project `stonks-420620`, region `us-central1`).
 - `analysis_output/`: backtest tooling (`simulate_portfolio.py`, notebook). In DEV mode, runs write to `analysis_output/outdata/run_<timestamp>/`.
 
 ## Data layout
-- GCS bucket (`DATA_BUCKET` env var, default `stonks-data-dev`): `{EARNINGS|INCOME_STATEMENT|BALANCE_SHEET}/{nasdaq|nyse}/{TICKER}.csv`. The local DEV mirror lives under `lib/resources/input_data/`.
+- GCS bucket (`DATA_BUCKET` env var, default `stonks-data-dev`): `{EARNINGS|INCOME_STATEMENT|BALANCE_SHEET}/{nasdaq|nyse}/{TICKER}.csv`. DEV reads a local copy under `lib/resources/input_data/`; refresh it from `services/` with `gcloud storage rsync -r gs://stonks-data-dev lib/resources/input_data`.
 - Firestore collections: `active-picks` (cleared and rewritten on every run), `new-tickers` (buys), `sell-tickers` (sells), `picks-history` (one doc per date, `YYYY-MM-DD`).
 
 ## DEV vs PROD
