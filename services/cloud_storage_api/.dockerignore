@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.bat
+*.log
+logs/
+.env
+*.json
+.git/
+.gitignore

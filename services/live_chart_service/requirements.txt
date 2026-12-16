@@ -5,3 +5,4 @@ pandas
 matplotlib
 mplfinance
 google-cloud-storage
+six
