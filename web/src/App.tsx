@@ -83,9 +83,9 @@ function App() {
 
       <main className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 sm:px-6">
         <MarketAverages onSelect={handlePick} />
-        <PicksHistory
+        {/* <PicksHistory
           baseUrl={secrets?.cloud_storage_url ?? ''}
-        />
+        /> */}
         <CurrentPicks
           baseUrl={secrets?.cloud_storage_url ?? ''}
           onSelect={handlePick}
