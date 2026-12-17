@@ -20,6 +20,7 @@ from dataclasses import dataclass
 import fsspec
 
 # Initialize logger
+os.makedirs("logs", exist_ok=True)
 logging.basicConfig(level=logging.INFO, filename="logs/stock_analysis.log" if os.getenv("ENV") == "DEV" else None)
 logger = logging.getLogger(__name__)
 logging.captureWarnings(True)
