@@ -1,0 +1,2 @@
+# Keep the source upload small; same exclusions as .dockerignore.
+#!include:.dockerignore

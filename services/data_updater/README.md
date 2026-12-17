@@ -13,7 +13,7 @@ Quick start with Cloud Run Jobs:
 $PROJECT_ID="YOUR_PROJECT_ID"
 $REGION="us-central1"
 $IMAGE="us-central1-docker.pkg.dev/$PROJECT_ID/stonks/live-data-updater:latest"
-gcloud builds submit --tag $IMAGE live_data_updater
+gcloud builds submit --tag $IMAGE data_updater
 ```
 
 2) Create the job (uses Python to run the job runner):
@@ -92,7 +92,7 @@ python app.py
 ### Deploy to Cloud Run (Windows)
 Use the provided script and edit variables at the top:
 ```bat
-live_data_updater\gcloud_run_deploy.bat
+data_updater\gcloud_run_deploy.bat
 ```
 It deploys the service with env vars and prints the service URL.
 
