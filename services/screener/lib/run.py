@@ -733,10 +733,16 @@ class StockAnalysisSystem:
         # Add new data to Firebase (flatten the structure for Firebase)
         for ticker in tickers_to_add:
             ticker_dict = curr_data[ticker] if ticker in curr_data else old_data[ticker]
+            try:
+                info = yf.Ticker(ticker).info
+            except Exception:
+                info = {}  # name/sector are display-only; don't lose the pick over them
             firebase_data = {
                 'conditions_df': ticker_dict['conditions_df'],
                 'sales_metrics': ticker_dict['sales_metrics'],
-                'supplementary_metrics': ticker_dict['supplementary_metrics']
+                'supplementary_metrics': ticker_dict['supplementary_metrics'],
+                'name': info.get('shortName'),
+                'sector': info.get('sector')
             }
             self.db.collection('active-picks').document(ticker).set(firebase_data)
         

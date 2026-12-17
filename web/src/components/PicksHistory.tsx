@@ -1,188 +1,83 @@
-import { useEffect, useMemo, useState } from 'react'
-import { apiFetch } from '../lib/firebase'
-import { Card } from './ui/Card'
-import { Toggle } from './ui/Toggle'
-import { LoadingSpinner, ErrorMessage } from './ui/StatusMessage'
+import { useState } from 'react'
+import { shortDate, streakStart, type Run } from '../lib/picks'
 
-type PicksSnapshot = {
-  tickers?: string[]
-  tickers_w_sales_growth?: string[]
-  tickers_w_rs_score?: string[]
-  tickers_w_5_conditions?: string[]
-  tickers_w_4_conditions?: string[]
+const CELL: Record<string, string> = {
+  on: 'bg-accent-soft',
+  new: 'bg-accent',
+  drop: 'bg-white shadow-[inset_0_0_0_2px_var(--color-drop)]',
+  off: 'bg-[#efede7]',
 }
 
-interface PicksHistoryProps {
-  endpoint?: string
+// Each ticker's state per run: added, on the list, dropped (the run after it left), or off
+function lane(sets: Set<string>[], t: string) {
+  return sets.map((s, i) => {
+    const before = i > 0 && sets[i - 1].has(t)
+    if (s.has(t)) return i > 0 && !before ? 'new' : 'on'
+    return before ? 'drop' : 'off'
+  })
 }
 
-export function PicksHistory({ endpoint = '/get_picks_history' }: PicksHistoryProps) {
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [data, setData] = useState<Record<string, PicksSnapshot>>({})
-  const [filterSales, setFilterSales] = useState(false)
-  const [filter5, setFilter5] = useState(false)
-  const [filter4, setFilter4] = useState(false)
+export function PicksHistory({ history, onSelect }: { history: Run[]; onSelect: (t: string) => void }) {
+  const [showAll, setShowAll] = useState(false)
+  if (history.length < 2) return null
+  const sets = history.map((r) => new Set(r.tickers))
+  const max = Math.max(...history.map((r) => r.tickers.length))
+  const cols = { gridTemplateColumns: `150px repeat(${history.length}, minmax(0, 1fr))` }
 
-  useEffect(() => {
-    const controller = new AbortController()
-    let isActive = true
-    async function load() {
-      setLoading(true)
-      setError(null)
-      setData({})
-      try {
-        const res = await apiFetch(endpoint, {
-          headers: { Accept: 'application/json' },
-          signal: controller.signal,
-        })
-        if (!res.ok) throw new Error(`Request failed (${res.status})`)
-        const json = (await res.json()) as Record<string, PicksSnapshot>
-        if (isActive && !controller.signal.aborted) {
-          setData(json || {})
-        }
-      } catch (e: any) {
-        if (controller.signal.aborted) return
-        if (isActive) setError(e?.message ?? 'Failed to load picks history')
-      } finally {
-        if (isActive && !controller.signal.aborted) setLoading(false)
-      }
-    }
-    load()
-    return () => {
-      isActive = false
-      controller.abort()
-    }
-  }, [endpoint])
-
-  const dates = useMemo(() => {
-    const keys = Object.keys(data || {})
-    const withParsed = keys.map((k) => ({ k, t: Date.parse(k) }))
-    withParsed.sort((a, b) => {
-      if (Number.isFinite(a.t) && Number.isFinite(b.t)) return b.t - a.t
-      return b.k.localeCompare(a.k) * -1
-    })
-    return withParsed.map((d) => d.k)
-  }, [data])
-
-  const datesLimited = useMemo(() => dates.slice(0, 14), [dates])
-
-  const heatmapTickers = useMemo(() => {
-    const counts = new Map<string, number>()
-    const lastIndex = new Map<string, number>()
-    datesLimited.forEach((d, idx) => {
-      for (const t of data[d]?.tickers ?? []) {
-        const up = t.toUpperCase()
-        counts.set(up, (counts.get(up) ?? 0) + 1)
-        if (!lastIndex.has(up)) lastIndex.set(up, idx) // first seen is most recent
-      }
-    })
-    return Array.from(counts.keys()).sort((a, b) => {
-      const ia = lastIndex.get(a) ?? Number.POSITIVE_INFINITY
-      const ib = lastIndex.get(b) ?? Number.POSITIVE_INFINITY
-      if (ia !== ib) return ia - ib
-      return (counts.get(b) ?? 0) - (counts.get(a) ?? 0)
-    })
-  }, [datesLimited, data])
-
-  const salesSetsByDate = useMemo(() => {
-    const map = new Map<string, Set<string>>()
-    for (const d of datesLimited) {
-      const set = new Set((data[d]?.tickers_w_sales_growth ?? []).map((t) => t.toUpperCase()))
-      map.set(d, set)
-    }
-    return map
-  }, [datesLimited, data])
-
-  const fiveSetsByDate = useMemo(() => {
-    const map = new Map<string, Set<string>>()
-    for (const d of datesLimited) {
-      const set = new Set((data[d]?.tickers_w_5_conditions ?? []).map((t) => t.toUpperCase()))
-      map.set(d, set)
-    }
-    return map
-  }, [datesLimited, data])
-
-  const fourSetsByDate = useMemo(() => {
-    const map = new Map<string, Set<string>>()
-    for (const d of datesLimited) {
-      const set = new Set((data[d]?.tickers_w_4_conditions ?? []).map((t) => t.toUpperCase()))
-      map.set(d, set)
-    }
-    return map
-  }, [datesLimited, data])
+  // Current picks, longest-running first, then tickers that dropped off, most recent first
+  const lastSeen = (t: string) => sets.length - [...sets].reverse().findIndex((s) => s.has(t))
+  const all = [...new Set(history.flatMap((r) => r.tickers))]
+  const current = all.filter((t) => sets.at(-1)!.has(t)).sort((a, b) => streakStart(sets, a) - streakStart(sets, b))
+  const dropped = all.filter((t) => !sets.at(-1)!.has(t)).sort((a, b) => lastSeen(b) - lastSeen(a))
+  const rows = [...current, ...dropped]
+  const visible = showAll ? rows : rows.slice(0, 15)
 
   return (
-    <Card className="mb-4 text-left" title="Picks History">
-      {loading && <LoadingSpinner label="Loading history…" />}
-      {error && <ErrorMessage message={error} />}
-      {datesLimited.length > 0 && heatmapTickers.length > 0 && (
-        <div className="mb-1 max-h-[90vh] overflow-auto rounded border">
-          <div className="sticky left-0 top-0 z-20 flex flex-wrap items-center gap-2 border-b bg-gray-50 p-2 text-sm">
-            <span className="text-gray-700">Filter:</span>
-            <Toggle active={filterSales} onClick={() => setFilterSales((v) => !v)} ariaLabel="Filter Sales Growth">
-              Sales Growth
-            </Toggle>
-            <Toggle active={filter5} onClick={() => setFilter5((v) => !v)} ariaLabel="Filter 5 conditions">
-              5 Conditions
-            </Toggle>
-            <Toggle active={filter4} onClick={() => setFilter4((v) => !v)} ariaLabel="Filter 4 conditions">
-              4 Conditions
-            </Toggle>
-          </div>
-          <table className="min-w-max border-separate border-spacing-1 p-2 text-xs">
-            <thead>
-              <tr>
-                <th className="px-2 py-1 text-left text-gray-600">Ticker</th>
-                {datesLimited.map((d) => (
-                  <th key={d} className="px-1 py-1 text-gray-500">
-                    {d}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {heatmapTickers.filter((t) => {
-                // Keep row if it has any visible cell after filters
-                return datesLimited.some((d) => {
-                  const inSet = (data[d]?.tickers ?? []).some((x) => x.toUpperCase() === t)
-                  if (!inSet) return false
-                  const inFive = fiveSetsByDate.get(d)?.has(t) ?? false
-                  const inFour = fourSetsByDate.get(d)?.has(t) ?? false
-                  const inSales = salesSetsByDate.get(d)?.has(t) ?? false
-                  const passesConditions = !(filter5 || filter4) || (filter5 && inFive) || (filter4 && inFour)
-                  const passesSales = !filterSales || inSales
-                  return passesConditions && passesSales
-                })
-              }).map((t) => (
-                <tr key={t}>
-                  <td className="px-2 py-1 text-left font-medium">{t}</td>
-                  {datesLimited.map((d) => {
-                    const inSet = (data[d]?.tickers ?? []).some((x) => x.toUpperCase() === t)
-                    const inSales = salesSetsByDate.get(d)?.has(t) ?? false
-                    const inFive = fiveSetsByDate.get(d)?.has(t) ?? false
-                    const inFour = fourSetsByDate.get(d)?.has(t) ?? false
-                    const passesConditions = !(filter5 || filter4) || (filter5 && inFive) || (filter4 && inFour)
-                    const passesSales = !filterSales || inSales
-                    const passesFilter = passesConditions && passesSales
-                    return (
-                      <td key={`${t}-${d}`} className="px-1 py-1">
-                        <div
-                          className={`h-3 w-3 rounded ${
-                            inSet && passesFilter ? 'bg-green-400' : 'bg-gray-100'
-                          }`}
-                          title={`${t} ${inSet ? 'in picks' : 'not in picks'} on ${d}`}
-                        />
-                      </td>
-                    )
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <section id="history" className="rounded-2xl border border-line bg-white p-7">
+      <div className="mb-5 flex flex-wrap items-end gap-4">
+        <div>
+          <h2 className="font-display text-2xl font-semibold">Picks over the last {history.length} runs</h2>
+          <p className="mt-1.5 text-sm text-muted">How many stocks qualified each run, and how long each has been on the list.</p>
         </div>
+        <div className="ml-auto flex flex-wrap items-center gap-4 text-sm text-muted">
+          {[['new', 'Added'], ['on', 'On the list'], ['drop', 'Dropped']].map(([k, label]) => (
+            <span key={k} className="flex items-center gap-1.5"><span className={`h-3.5 w-3.5 rounded-[3px] ${CELL[k]}`} />{label}</span>
+          ))}
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <div className="min-w-[900px]">
+          <div className="grid h-28 items-end gap-[3px]" style={cols}>
+            <div className="self-start text-xs text-muted">Picks per run<br /><b className="font-display text-2xl text-ink">{history.at(-1)!.tickers.length}</b></div>
+            {history.map((r, i) => {
+              const added = i > 0 ? r.tickers.filter((t) => !sets[i - 1].has(t)).length : 0
+              return (
+                <div key={r.date} title={`${r.date}: ${r.tickers.length} picks, ${added} new`} className="flex h-full flex-col justify-end">
+                  <div className="rounded-t-[3px] bg-accent" style={{ height: `${(added / max) * 100}%` }} />
+                  <div className="bg-accent-soft" style={{ height: `${((r.tickers.length - added) / max) * 100}%` }} />
+                </div>
+              )
+            })}
+          </div>
+          <div className="mb-4 mt-1.5 grid gap-[3px] text-[11px] text-muted" style={cols}>
+            <span />
+            {history.map((r, i) => <span key={r.date} className="whitespace-nowrap">{(history.length - 1 - i) % 5 === 0 ? shortDate(r.date) : ''}</span>)}
+          </div>
+          <div className="flex flex-col gap-1">
+            {visible.map((t) => (
+              <div key={t} className="grid items-center gap-[3px]" style={cols}>
+                <button type="button" onClick={() => onSelect(t)} className="text-left font-display text-sm font-bold hover:text-accent">{t}</button>
+                {lane(sets, t).map((c, i) => <span key={i} className={`h-[18px] rounded-[3px] ${CELL[c]}`} />)}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      {rows.length > visible.length && (
+        <button type="button" onClick={() => setShowAll(true)} className="mt-4 text-sm font-medium text-accent">
+          Show all {rows.length} tickers
+        </button>
       )}
-    </Card>
+    </section>
   )
 }
-

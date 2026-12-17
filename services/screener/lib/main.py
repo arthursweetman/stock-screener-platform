@@ -216,6 +216,7 @@ class StockAnalyzer:
     def _analyze_price_conditions(self) -> None:
         """Analyze the price data and set condition flags."""
         self.rs, self.rs_metrics, self.stock_data = self.price_fundamentals.get_rs_and_volume_analysis(self.ticker, self.curr_date)
+        self.rs_metrics['off_high'] = round(1 - self.stock_data['Close'].iloc[-1] / self.stock_data['High'].max(), 3) if len(self.stock_data) else None
         self.conditions_price_df['rs_score'] = self._check_rs_score_conditions(min_score=80)
         # self.conditions_df['volume'] = self._check_volume_conditions()
     

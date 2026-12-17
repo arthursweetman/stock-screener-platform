@@ -31,22 +31,21 @@ picks/chart UI directly, no router). Don't assume routing is active for the main
 
 ## Architecture
 
-- **Single main view, not routed.** `App.tsx` owns almost all state (`ticker`, `period`, `interval`,
-  `secrets`, chart image state) and composes the page top-to-bottom: `MarketAverages` → `PicksHistory`
-  → `CurrentPicks` → `CompanyInfo` → chart controls/image → three `DataTable` instances (quarterly
-  earnings, annual earnings, institutional holders). Selecting a ticker anywhere (market averages,
-  current picks) flows through `handlePick` in `App.tsx`, which sets `ticker` and triggers a chart
-  fetch; `tableTrigger` is bumped to force the ticker-scoped child components to refetch.
+- **Single main view, not routed.** `App.tsx` fetches `/get_picks` once (today's picks plus the last
+  30 screener runs) and derives new/dropped counts and "since" dates from it. With no ticker selected
+  it shows the hero, `Picks` (cards grouped by sector, filter chips) and `PicksHistory` (swimlanes);
+  selecting a ticker (card, history row, search box, index link) shows `PickDetail` (chart, the
+  earnings checks it passed, growth by quarter, `CompanyInfo`, three `DataTable`s), keyed by ticker.
 - **Each data component fetches independently.** `DataTable`, `CompanyInfo`, `CurrentPicks`, and
   `PicksHistory` each own their own `useEffect`/`AbortController` fetch logic against
   `apiFetch(endpoint)`, rather than going through a shared data-fetching hook or `api.ts`.
   When adding a new data panel, follow this same self-contained pattern (own loading/error state,
   `AbortController` cleanup keyed on `[ticker, endpoint, trigger]`).
 - **Shared UI primitives live in `src/components/ui/`:** `Card` (titled panel wrapper), `Toggle`
-  (pill-style active/inactive button, `variant="primary" | "accent"`), and `StatusMessage`
+  (pill-style active/inactive button), and `StatusMessage`
   (`LoadingSpinner`/`ErrorMessage`/`EmptyMessage`). Use these instead of ad hoc className strings for
   any new panel, toggle button, or loading/error/empty state so styling stays consistent.
-- **Chart image loading** fetches `/chart?ticker&period&interval` with `apiFetch` (so it carries the
+- **Chart image loading** (in `PickDetail`) fetches `/chart?ticker&period&interval` with `apiFetch` (so it carries the
   App Check header) and shows the PNG through a blob URL. `ImageViewer` is a pan/zoom
   modal opened by clicking the chart image.
 - **Styling** is Tailwind CSS v4 via `@tailwindcss/vite` (no `tailwind.config.js`; see

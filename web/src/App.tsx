@@ -1,143 +1,110 @@
-import { useState } from 'react'
-import { DataTable } from './components/DataTable'
-import { CompanyInfo } from './components/CompanyInfo'
-// import { PicksHistory } from './components/PicksHistory'
-import { CurrentPicks } from './components/CurrentPicks'
-import ImageViewer from './components/ImageViewer.tsx'
-import { MarketAverages } from './components/MarketAverages'
-import { Card } from './components/ui/Card'
-import { Toggle } from './components/ui/Toggle'
-import { ErrorMessage } from './components/ui/StatusMessage'
+import { useEffect, useState } from 'react'
+import { Picks } from './components/Picks'
+import { PicksHistory } from './components/PicksHistory'
+import { PickDetail } from './components/PickDetail'
+import { ErrorMessage, LoadingSpinner } from './components/ui/StatusMessage'
 import { apiFetch } from './lib/firebase'
+import { streakStart, type Pick, type Run } from './lib/picks'
+
+const INDEXES = { '^GSPC': 'S&P 500', '^DJI': 'Dow Jones', '^IXIC': 'Nasdaq', '^NYA': 'NYSE Composite' }
 
 function App() {
-  const [imgSrc, setImgSrc] = useState<string | null>(null)
-  const [ticker, setTicker] = useState<string>('')
-  const [period, setPeriod] = useState<string>('1y')
-  const [interval, setInterval] = useState<string>('1d')
-  const [loading, setLoading] = useState(false)
+  const [data, setData] = useState<{ picks: Pick[]; history: Run[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [tableTrigger, setTableTrigger] = useState(0)
-  const [viewerOpen, setViewerOpen] = useState(false)
+  const [ticker, setTicker] = useState('')
+  const [query, setQuery] = useState('')
 
-  // Table fetching is handled by DataTable component now.
+  useEffect(() => {
+    apiFetch('/get_picks')
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`Request failed (${res.status})`))))
+      .then(setData)
+      .catch((e) => setError(e.message))
+  }, [])
 
-  async function fetchChart(forTicker?: string) {
-    setLoading(true)
-    setError(null)
-    setImgSrc(null)
-    const t = (forTicker ?? ticker).trim()
-    if (t) setTableTrigger((x) => x + 1)
-    const params = new URLSearchParams({ period, interval })
-    if (t) params.set('ticker', t)
-    // fetch, not <img src>, so the request can carry the App Check header
-    const res = await apiFetch(`/chart?${params}`).catch(() => null)
-    if (res?.ok) setImgSrc(URL.createObjectURL(await res.blob()))
-    else setError('Failed to load chart image')
-    setLoading(false)
+  function select(t: string) {
+    setTicker(t.trim().toUpperCase())
+    window.scrollTo(0, 0)
   }
 
-  function handlePick(t: string) {
-    const up = t.toUpperCase()
-    setTicker(up)
-    fetchChart(up)
-  }
+  const picks = data?.picks ?? []
+  const history = data?.history ?? []
+  const sets = history.map((r) => new Set(r.tickers))
+  const prev = sets.at(-2)
+  const today = new Set(picks.map((p) => p.ticker))
+  const added = new Set(prev ? picks.map((p) => p.ticker).filter((t) => !prev.has(t)) : [])
+  const dropped = prev ? [...prev].filter((t) => !today.has(t)).length : null
+  const since = new Map(picks.filter((p) => sets.at(-1)?.has(p.ticker)).map((p) => [p.ticker, history[streakStart(sets, p.ticker)].date]))
+  const updated = history.at(-1)?.date
 
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900">
-      <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-4 sm:px-6">
-          <span className="text-xl font-semibold tracking-tight">📈 Stonks</span>
-          <span className="text-sm text-gray-500">Pick tracking &amp; charts</span>
+    <div className="min-h-screen">
+      <header className="border-b border-line bg-white">
+        <div className="mx-auto flex max-w-[1240px] flex-wrap items-center gap-6 px-8 py-3.5">
+          <button type="button" onClick={() => setTicker('')} className="flex items-center gap-2.5">
+            <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+              <rect width="28" height="28" rx="7" fill="#16181D" />
+              <path d="M6 19l5-5 4 3 7-8" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span className="font-display text-[19px] font-bold">Growth Screener</span>
+          </button>
+          <nav className="flex gap-5 text-sm font-medium text-muted">
+            <a href="#picks" onClick={() => setTicker('')}>Current picks</a>
+            <a href="#history" onClick={() => setTicker('')}>History</a>
+            <a href="#how" onClick={() => setTicker('')}>How it works</a>
+          </nav>
+          <form className="ml-auto flex items-center gap-3" onSubmit={(e) => (e.preventDefault(), query && select(query))}>
+            <label htmlFor="q" className="sr-only">Look up any ticker</label>
+            <input id="q" value={query} onChange={(e) => setQuery(e.target.value.toUpperCase())} placeholder="Look up any ticker" maxLength={16} className="min-h-10 w-52 rounded-lg border border-line bg-ground px-3.5 text-sm uppercase placeholder:normal-case" />
+            <a href="https://github.com/arthursweetman/stock-screener-platform" className="text-sm font-medium">Source</a>
+          </form>
         </div>
       </header>
 
-      <main className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 sm:px-6">
-        <MarketAverages onSelect={handlePick} />
-{/* <PicksHistory /> */}
-        <CurrentPicks onSelect={handlePick} />
-        <CompanyInfo
-          ticker={ticker.trim().toUpperCase()}
-          trigger={tableTrigger}
-        />
-
-        <Card title="Chart Preview" className="text-left">
-          <div className="flex flex-col items-center gap-4">
-            <div className="flex items-center gap-3">
-              <label htmlFor="ticker" className="text-sm text-gray-700">
-                Ticker
-              </label>
-              <input
-                id="ticker"
-                type="text"
-                inputMode="text"
-                placeholder="AAPL"
-                value={ticker}
-                onChange={(e) => setTicker(e.target.value.toUpperCase())}
-                className="uppercase rounded border px-3 py-2 text-center"
-                maxLength={16}
-                aria-label="Ticker"
-              />
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <span className="text-sm text-gray-700">Period</span>
-              {['5y', '4y', '3y', '2y', '1y', '6mo'].map((p) => (
-                <Toggle key={p} active={period === p} onClick={() => setPeriod(p)}>
-                  {p}
-                </Toggle>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <span className="text-sm text-gray-700">Interval</span>
-              {['1mo', '1wk', '1d'].map((i) => (
-                <Toggle key={i} active={interval === i} onClick={() => setInterval(i)}>
-                  {i}
-                </Toggle>
-              ))}
-            </div>
-            <button
-              onClick={() => fetchChart()}
-              disabled={loading}
-              className="rounded bg-blue-600 px-4 py-2 text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
-            >
-              {loading ? 'Loading…' : 'Load Chart'}
-            </button>
+      <main className="mx-auto flex max-w-[1240px] flex-col gap-10 px-8 pb-16 pt-12">
+        {ticker ? (
+          <PickDetail key={ticker} ticker={ticker} pick={picks.find((p) => p.ticker === ticker)} since={since.get(ticker)} onBack={() => setTicker('')} />
+        ) : (
+          <>
+            <section>
+              {updated && <p className="mb-2.5 text-[13px] font-semibold uppercase tracking-widest text-accent">Updated {new Date(`${updated}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</p>}
+              <h1 className="max-w-[820px] font-display text-[44px] font-bold leading-[1.1] tracking-tight">
+                {data ? `${picks.length} stocks show fast, accelerating earnings growth today.` : 'Today’s growth stock picks'}
+              </h1>
+              <p className="mt-4 max-w-[760px] text-[17px] leading-relaxed text-muted">
+                Every market day a screener scores about 6,000 NASDAQ and NYSE stocks on earnings growth, then ranks the ones that pass by price strength. They land here as a starting list for research. Not investment advice.
+              </p>
+              {data && (
+                <div className="mt-8 grid max-w-[900px] grid-cols-2 gap-3 sm:grid-cols-4">
+                  <Stat value={String(picks.length)} label="current picks" />
+                  <Stat value={prev ? `+${added.size}` : '—'} label="new since last run" color="text-accent" />
+                  <Stat value={dropped == null ? '—' : `−${dropped}`} label="dropped off" color="text-drop" />
+                  <Stat value={String(new Set(picks.map((p) => p.sector ?? 'Other')).size)} label="sectors represented" />
+                </div>
+              )}
+              <p className="mt-5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
+                Market indexes:
+                {Object.entries(INDEXES).map(([t, name]) => (
+                  <button key={t} type="button" onClick={() => select(t)} className="font-medium text-accent">{name}</button>
+                ))}
+              </p>
+            </section>
+            {!data && !error && <LoadingSpinner label="Loading picks…" />}
             {error && <ErrorMessage message={error} />}
-            {imgSrc && (
-              <img
-                src={imgSrc}
-                alt="Chart"
-                onClick={() => setViewerOpen(true)}
-                className="mx-auto max-h-[70vh] w-auto cursor-zoom-in rounded border bg-white shadow"
-              />
-            )}
-            {viewerOpen && imgSrc && (
-              <ImageViewer open={viewerOpen} src={imgSrc} alt="Chart" onClose={() => setViewerOpen(false)} />
-            )}
-          </div>
-        </Card>
-
-        <DataTable
-          title="Quarterly Earnings"
-          ticker={ticker.trim().toUpperCase()}
-          endpoint="/get_earnings_processed_data"
-          trigger={tableTrigger}
-        />
-        <DataTable
-          title="Annual Earnings"
-          ticker={ticker.trim().toUpperCase()}
-          endpoint="/get_annual_earnings"
-          trigger={tableTrigger}
-        />
-        <DataTable
-          title="Institutional Holders"
-          ticker={ticker.trim().toUpperCase()}
-          endpoint="/get_institutional_ownership"
-          trigger={tableTrigger}
-        />
+            {data && <Picks picks={picks} added={added} since={since} onSelect={select} />}
+            <PicksHistory history={history} onSelect={select} />
+          </>
+        )}
+        <p className="text-xs text-muted">Fundamentals from Alpha Vantage, prices from Yahoo Finance. The screener runs on Google Cloud Run and stores picks in Firestore.</p>
       </main>
     </div>
   )
 }
+
+const Stat = ({ value, label, color = '' }: { value: string; label: string; color?: string }) => (
+  <div className="rounded-xl border border-line bg-white px-4.5 py-4">
+    <div className={`font-display text-3xl font-bold ${color}`}>{value}</div>
+    <div className="text-[13px] text-muted">{label}</div>
+  </div>
+)
 
 export default App

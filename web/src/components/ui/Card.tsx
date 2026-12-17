@@ -13,7 +13,7 @@ export function Card({ title, headerExtra, children, className = '', defaultOpen
   const collapsible = Boolean(title)
 
   return (
-    <div className={`w-full rounded-lg border border-gray-200 bg-white p-4 shadow-sm ${className}`}>
+    <div className={`w-full rounded-2xl border border-line bg-white p-6 ${className}`}>
       {(title || headerExtra) && (
         <div className={`flex flex-wrap items-center justify-between gap-2 ${open ? 'mb-3' : ''}`}>
           {title && (
@@ -21,7 +21,7 @@ export function Card({ title, headerExtra, children, className = '', defaultOpen
               type="button"
               onClick={() => setOpen((v) => !v)}
               disabled={!collapsible}
-              className="flex items-center gap-2 text-lg font-semibold text-gray-900 disabled:cursor-default"
+              className="flex items-center gap-2 font-display text-lg font-semibold text-ink disabled:cursor-default"
               aria-expanded={open}
             >
               {collapsible && (

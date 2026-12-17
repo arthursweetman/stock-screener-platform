@@ -4,13 +4,11 @@ import os
 from typing import Dict, Any, Tuple
 import numpy as np
 import yfinance as yf
-from yfinance.exceptions import YFException
 import pandas as pd
 from flask import Flask, jsonify, request
 from google.cloud import storage
 import firebase_admin
 from firebase_admin import app_check, credentials, firestore
-import datetime
 
 # Initialize a single Storage client; Cloud Run will reuse the process
 _storage_client = storage.Client()
@@ -204,40 +202,28 @@ def get_company_info():
 	return jsonify(payload), 200
 
 
-@app.get("/get_current_picks")
-def get_current_picks():
-	active_picks = db.collection('active-picks')
-	docs = active_picks.stream()
-	picks = [doc.id for doc in docs]
-	return jsonify({"picks": picks}), 200
-
-@app.get("/get_current_picks_with_data")
-def get_current_picks_with_data():
-	active_picks = db.collection('active-picks')
-	docs = active_picks.stream()
-	picks = {doc.id: doc.to_dict() for doc in docs}
-
-	# Add number of passed conditions besides rs_score
-	for ticker, data in picks.items():
-		if 'conditions_df' in data and isinstance(data['conditions_df'], dict):
-			# Exclude 'rs_score' from the conditions count if present
-			num_conditions = sum(
-				val for key, val in data['conditions_df'].items() if key != 'rs_score'
-			)
-			picks[ticker]['num_passed_conditions'] = num_conditions
-	
-	tickers_w_5_conditions = [ticker for ticker, data in picks.items() if data['num_passed_conditions'] >= 5]
-	tickers_w_4_conditions = [ticker for ticker, data in picks.items() if data['num_passed_conditions'] == 4]
-	tickers_w_rs_score = [ticker for ticker, data in picks.items() if data['conditions_df']['rs_score'] == True]
-	tickers_w_sales_growth = [ticker for ticker, data in picks.items() if data['sales_metrics']['4q_sales_growth'][-1] >= 0.15]
-	return jsonify({
-		"tickers_w_5_conditions": tickers_w_5_conditions, 
-		"tickers_w_4_conditions": tickers_w_4_conditions, 
-		"tickers_w_rs_score": tickers_w_rs_score,
-		"tickers_w_sales_growth": tickers_w_sales_growth,
-		"tickers_in_20_perc_of_52_w_high": _get_tickers_in_20_perc_of_52_w_high(tickers=[ticker for ticker, data in picks.items()]),
-		"earnings_dates": _get_earnings_dates(tickers=[ticker for ticker, data in picks.items()])
-	}), 200
+@app.get("/get_picks")
+def get_picks():
+	"""Today's picks plus the last 30 screener runs, in one response."""
+	num = lambda x: x if isinstance(x, (int, float)) and x == x else None  # NaN is not valid JSON
+	picks = []
+	for doc in db.collection('active-picks').stream():
+		d = doc.to_dict()
+		rs = d['supplementary_metrics'].get('relative_strength') or {}
+		eps = d['supplementary_metrics'].get('quarterly_eps_growth') or {}
+		picks.append({
+			"ticker": doc.id,
+			"name": d.get('name'),
+			"sector": d.get('sector'),
+			"conditions": d['conditions_df'],
+			"strength": num(rs.get('score')),
+			"off_high": num(rs.get('off_high')),
+			"eps_growth": num(eps.get('0q_eps_yoy')),
+			"sales_growth": num(d['sales_metrics']['4q_sales_growth'][-1]),
+		})
+	runs = db.collection('picks-history').order_by('date', direction=firestore.Query.DESCENDING).limit(30).stream()
+	history = [{"date": doc.id, "tickers": list(doc.to_dict()['tickers'])} for doc in runs]
+	return jsonify({"picks": picks, "history": history[::-1]}), 200
 
 @app.get("/get_institutional_ownership")
 def get_institutional_ownership():
@@ -255,59 +241,6 @@ def get_institutional_ownership():
 	payload = _build_response("INSTITUTIONAL_OWNERSHIP", ticker, "unk", institutional_holders)
 	return jsonify(payload), 200
 
-
-@app.get("/get_picks_history")
-def get_picks_history():
-	# Picks history is kept in the dev db - manually update - temporary
-	dev_db = firestore.client(database_id="stonks-dev")
-	history = dev_db.collection('picks-history')
-	docs = history.stream()
-	picks_history = {doc.id: doc.to_dict() for doc in docs}
-	cleaned_data = {}
-
-	for date in picks_history.keys():
-		# Add number of passed conditions besides rs_score
-		for ticker, data in picks_history[date]['tickers'].items():
-			if 'conditions_df' in data and isinstance(data['conditions_df'], dict):
-				# Exclude 'rs_score' from the conditions count if present
-				num_conditions = sum(
-					val for key, val in data['conditions_df'].items() if key != 'rs_score'
-				)
-				picks_history[date]['tickers'][ticker]['num_passed_conditions'] = num_conditions
-		tickers_w_5_conditions = [ticker for ticker, data in picks_history[date]['tickers'].items() if data['num_passed_conditions'] >= 5]
-		tickers_w_4_conditions = [ticker for ticker, data in picks_history[date]['tickers'].items() if data['num_passed_conditions'] == 4]
-		tickers_w_rs_score = [ticker for ticker, data in picks_history[date]['tickers'].items() if data['conditions_df']['rs_score'] == True]
-		tickers_w_sales_growth = [ticker for ticker, data in picks_history[date]['tickers'].items() if data['4q_sales_growth'][-1] >= 0.15]
-		cleaned_data[date] = {
-			'tickers': [t for t in picks_history[date]['tickers'].keys()],
-			"tickers_w_sales_growth": tickers_w_sales_growth,
-			"tickers_w_rs_score": tickers_w_rs_score,
-			"tickers_w_5_conditions": tickers_w_5_conditions,
-			"tickers_w_4_conditions": tickers_w_4_conditions
-		}
-	return jsonify(cleaned_data), 200
-
-def _get_earnings_dates(tickers: list) -> dict:
-	earnings_dates = {}
-	for ticker in tickers:
-		yf_ticker = yf.Ticker(ticker)
-		earnings_date = yf_ticker.calendar.get('Earnings Date', None)
-		if earnings_date is not None:
-			if len(earnings_date) > 0:
-				earnings_date = earnings_date[0]
-				if datetime.date.today() > (earnings_date + datetime.timedelta(days=1)):
-					earnings_date = None
-				# else:
-				# 	earnings_date = earnings_date.strftime('%Y-%m-%d')
-			else:
-				earnings_date = None
-		else:
-			earnings_date = None
-		print(ticker, earnings_date)
-		earnings_dates[ticker] = earnings_date
-	earnings_dates_sorted = {k: v for k, v in sorted(earnings_dates.items(), key=lambda item: item[1] if item[1] is not None else datetime.date.max, reverse=False)}
-	earnings_dates_sorted = {k: v.strftime('%Y-%m-%d') for k, v in earnings_dates_sorted.items() if v is not None}
-	return earnings_dates_sorted
 
 def _process_data(earnings: pd.DataFrame, incm_stmt: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
 	"""Process and clean the EPS and sales data."""
@@ -430,28 +363,6 @@ def _create_annual_eps(earnings: pd.DataFrame) -> None:
 	annual_eps['pct_change'] = _calculate_percentage_change(annual_eps['reportedEPS'])
 	annual_eps = annual_eps.sort_values("year", ascending=False)  # Sort by date (descending) for displaying in UI
 	return annual_eps
-
-def _get_tickers_in_20_perc_of_52_w_high(tickers: list) -> list:
-	"""Get tickers within 20% of 52W high price."""
-	tickers_in_20_perc_of_52_w_high = []
-	for ticker in tickers:
-		# print(ticker)
-		yf_ticker = yf.Ticker(ticker)
-		try:
-			price_history = yf_ticker.history(period="1y", interval="1wk")
-		except YFException as e:
-			# yfinance raises this when a split/dividend falls outside the returned price bars
-			# (e.g. a renamed/delisted ticker with no recent prices). Log it and leave the ticker out.
-			if "out-of-range" not in str(e):
-				raise
-			app.logger.warning(f"Skipping {ticker} in 52w-high check: {e}")
-			continue
-		if price_history.empty:
-			continue
-		high_price = price_history['High'].max()
-		if price_history['Close'].iloc[-1] >= high_price * 0.8:
-			tickers_in_20_perc_of_52_w_high.append(ticker)
-	return tickers_in_20_perc_of_52_w_high
 
 if __name__ == "__main__":
 	port = int(os.environ.get("PORT", "8080"))
