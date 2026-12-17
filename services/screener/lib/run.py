@@ -1,3 +1,5 @@
+from dotenv import load_dotenv
+load_dotenv()  # reads screener/.env locally; no .env exists in the container
 import pandas as pd
 import numpy as np
 import datetime
@@ -857,6 +859,7 @@ def main():
         
         # Initialize configuration
         config = Config()
+        print(config.ENV)
         logger.info(f"Configuration loaded - Start date: {config.start_date.strftime('%Y-%m-%d')}")
         
         # Create and run the analysis system

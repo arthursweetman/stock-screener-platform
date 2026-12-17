@@ -5,3 +5,4 @@ tqdm
 firebase-admin
 google-cloud-firestore
 gcsfs
+python-dotenv
