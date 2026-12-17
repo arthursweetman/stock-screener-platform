@@ -1,6 +1,5 @@
 import pandas as pd
 import numpy as np
-import matplotlib.pyplot as plt
 import datetime
 import yfinance as yf
 import os
@@ -16,14 +15,11 @@ import shutil
 import time
 from typing import Dict, List, Any, Optional, Tuple
 from dataclasses import dataclass
-from logging_utils.logging_config import setup_logging, log_performance, log_error_with_context
 import fsspec
 
 # Initialize logger
-logger = setup_logging(
-    log_level=logging.INFO,
-    log_file="logs/stock_analysis.log" if os.getenv("ENV") == "DEV" else None
-)
+logging.basicConfig(level=logging.INFO, filename="logs/stock_analysis.log" if os.getenv("ENV") == "DEV" else None)
+logger = logging.getLogger(__name__)
 logging.captureWarnings(True)
 
 
@@ -41,7 +37,7 @@ class Config:
     balance_sheet_dir: str = f"{data_dir}/BALANCE_SHEET"
     exchanges = ["nasdaq", "nyse"]
     analysis_dir: str = "lib/resources/other_data/analysis" if ENV == "DEV" else None
-    output_dir: str = "analysis_output/outdata" if ENV == "DEV" else None
+    output_dir: str = "archive/outdata" if ENV == "DEV" else None
     chart_service_url: str = "https://chart-service-925862811117.us-central1.run.app/chart?"
 
 
@@ -251,7 +247,7 @@ class StockDataProcessor:
             return {'eps': eps, 'sales': sales, 'balance_sheet': balance_sheet}
             
         except Exception as e:
-            log_error_with_context(logger, e, "loading stock data", ticker)
+            logger.exception("Error loading stock data for %s", ticker)
             return None
     
     def analyze_ticker(self, ticker: str, stock_data: Dict[str, pd.DataFrame], curr_date: datetime.datetime) -> Optional[Dict[str, Any]]:
@@ -292,7 +288,7 @@ class StockDataProcessor:
             return analysis_results
             
         except Exception as e:
-            log_error_with_context(logger, e, "analyzing ticker", ticker)
+            logger.exception("Error analyzing %s", ticker)
             return None
     
     def process_all_tickers(self, curr_date: datetime.datetime) -> Dict[str, Any]:
@@ -337,13 +333,12 @@ class StockDataProcessor:
                     qualifying_count += 1
                     
             except Exception as e:
-                log_error_with_context(logger, e, "ticker processing", ticker)
+                logger.exception("Error processing %s", ticker)
                 error_count += 1
         
         logger.info(f"Found {len(non_analyzed_tickers)} non-analyzed tickers: {non_analyzed_tickers}")
         end_time = time.time()
-        log_performance(logger, "ticker processing", start_time, end_time, 
-                       f"processed {len(tickers_and_exchanges)} tickers, {qualifying_count} qualifying, {error_count} errors")
+        logger.info(f"ticker processing took {end_time - start_time:.2f}s: processed {len(tickers_and_exchanges)} tickers, {qualifying_count} qualifying, {error_count} errors")
         
         logger.info(f"Found {len(curr_data)} qualifying stocks out of {len(tickers_and_exchanges)} processed")
         return curr_data
@@ -426,9 +421,9 @@ class DataExporter:
                             data=data
                         )
                     except Exception as e:
-                        log_error_with_context(logger, e, "rendering help report", ticker)
+                        logger.exception("Error rendering help report for %s", ticker)
             except Exception as e:
-                log_error_with_context(logger, e, f"exporting ticker data ({action})", ticker)
+                logger.exception("Error exporting ticker data (%s) for %s", action, ticker)
         # Save output files
         self._save_output_files(output, out_dir)
         return output
@@ -478,7 +473,7 @@ class DataExporter:
             shutil.copy(f"{self.config.sales_dir}/{ticker}.csv", f"{out_subdir}/{ticker}_sales.csv")
             shutil.copy(f"{self.config.analysis_dir}/{ticker}_analysis.csv", f"{out_subdir}/{ticker}_analysis.csv")
         except Exception as e:
-            log_error_with_context(logger, e, "copying analysis files", ticker)
+            logger.exception("Error copying analysis files for %s", ticker)
     
     def _save_output_files(self, output: List[Dict[str, Any]], out_dir: str) -> None:
         """Save output data to files."""
@@ -503,7 +498,7 @@ class DataExporter:
             if os.path.exists(css_src):
                 shutil.copy(css_src, css_dst)
         except Exception as e:
-            log_error_with_context(logger, e, "copying help.css", css_src)
+            logger.exception("Error copying %s", css_src)
         return {"charts_dir": charts_dir, "help_dir": help_dir, "css": css_dst}
 
     def _render_help_report(self, ticker: str, curr_date: datetime.datetime, price: float, today_price: float, sales_support: Optional[bool], data: Dict[str, Any]) -> None:
@@ -550,7 +545,7 @@ class DataExporter:
                     except Exception:
                         pass
         except Exception as e:
-            log_error_with_context(logger, e, "loading EPS analysis csv", ticker)
+            logger.exception("Error loading EPS analysis csv for %s", ticker)
 
         # Build RS table HTML
         rs_table_html = "<div>No RS metrics.</div>"
@@ -559,7 +554,7 @@ class DataExporter:
                 rs_df = pd.DataFrame([rs_metrics])
                 rs_table_html = rs_df.to_html(index=False)
         except Exception as e:
-            log_error_with_context(logger, e, "building RS table", ticker)
+            logger.exception("Error building RS table for %s", ticker)
 
         # Build sales table HTML
         sales_table_html = "<div>No sales metrics.</div>"
@@ -578,7 +573,7 @@ class DataExporter:
                 sales_df = pd.DataFrame([normalized])
                 sales_table_html = sales_df.to_html(index=False)
         except Exception as e:
-            log_error_with_context(logger, e, "building sales table", ticker)
+            logger.exception("Error building sales table for %s", ticker)
 
         # Build combined EPS + Sales quarterly table
         eps_sales_table_html = "<div>No combined EPS + Sales data available.</div>"
@@ -629,7 +624,7 @@ class DataExporter:
                                 merged[col] = merged[col].apply(lambda x: None if pd.isna(x) else f"{float(x):,.0f}")
                     eps_sales_table_html = merged.to_html(index=False)
         except Exception as e:
-            log_error_with_context(logger, e, "building EPS + Sales table", ticker)
+            logger.exception("Error building EPS + Sales table for %s", ticker)
 
         # Prepare template placeholders
         try:
@@ -637,7 +632,7 @@ class DataExporter:
             with open(template_path, "r", encoding="utf-8") as f:
                 template = f.read()
         except Exception as e:
-            log_error_with_context(logger, e, "reading help.html template", ticker)
+            logger.exception("Error reading help.html template for %s", ticker)
             return
 
         # Company name via yfinance (best-effort)
@@ -677,7 +672,7 @@ class DataExporter:
             with open(out_path, "w", encoding="utf-8") as f:
                 f.write(help_html)
         except Exception as e:
-            log_error_with_context(logger, e, "writing help report html", out_path)
+            logger.exception("Error writing %s", out_path)
 
 
 class StockAnalysisSystem:
@@ -836,14 +831,13 @@ class StockAnalysisSystem:
                 total_dates_processed += 1
                 
             except Exception as e:
-                log_error_with_context(logger, e, "historical analysis", f"date {curr_date.strftime('%Y-%m-%d')}")
+                logger.exception("Error in historical analysis for %s", curr_date.date())
             
             # Move to next month
             curr_date += datetime.timedelta(days=30)
         
         end_time = time.time()
-        log_performance(logger, "historical analysis", start_time, end_time, 
-                       f"processed {total_dates_processed} dates, found {total_qualifying_stocks} total qualifying stocks")
+        logger.info(f"historical analysis took {end_time - start_time:.2f}s: processed {total_dates_processed} dates, found {total_qualifying_stocks} total qualifying stocks")
         
         # Display summary in console
         print(f"\n{'='*60}")
@@ -874,7 +868,7 @@ def main():
         logger.info("Stock analysis system completed successfully")
         
     except Exception as e:
-        log_error_with_context(logger, e, "main function", "system startup")
+        logger.exception("Error in main function")
         raise
 
 

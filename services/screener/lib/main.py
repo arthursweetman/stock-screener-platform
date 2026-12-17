@@ -1,6 +1,5 @@
 import pandas as pd
 import numpy as np
-import matplotlib.pyplot as plt
 import datetime
 import yfinance as yf
 import os
@@ -10,11 +9,10 @@ import firebase_admin
 from firebase_admin import credentials, firestore
 import time
 from typing import Tuple, Dict, Any
-from logging_utils.logging_config import setup_logging
 from utils.price_fundamentals import PriceFundamentals
 
 # Initialize logger
-logger = setup_logging(log_level="INFO", log_file="logs/stock_analysis.log" if os.getenv("ENV") == "DEV" else None)
+logger = logging.getLogger(__name__)
 logging.captureWarnings(True)
 
 index_price_data = yf.Ticker("SPY").history(

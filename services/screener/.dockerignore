@@ -9,5 +9,6 @@ logs/
 *.json
 .git/
 .gitignore
-analysis_output/
+archive/
+tools/
 lib/resources/

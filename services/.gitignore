@@ -9,3 +9,5 @@ logs/
 *.png
 *.json
 .env
+screener/tools/
+screener/archive/
