@@ -2,8 +2,7 @@
 
 **A full-stack, serverless stock screening platform on Google Cloud.** Two daily batch jobs refresh fundamentals for every NASDAQ and NYSE ticker and screen them for growth. A secured API serves the current picks to a React dashboard.
 
-<!-- TODO: replace with the live site URL -->
-**[Live demo](https://YOUR-SITE.web.app)**
+**[Live demo](https://arthurstockscreen.web.app)**
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/Flask-000000?logo=flask&logoColor=white)
@@ -12,8 +11,7 @@
 ![Firestore](https://img.shields.io/badge/Firestore-FFCA28?logo=firebase&logoColor=black)
 ![Firebase Hosting](https://img.shields.io/badge/Firebase_Hosting-App_Check-FFA000?logo=firebase&logoColor=white)
 
-<!-- TODO: add a dashboard screenshot at docs/dashboard.png -->
-![Dashboard](docs/dashboard.png)
+[![Dashboard](docs/dashboard.png)](https://arthurstockscreen.web.app)
 
 ## Architecture
 
