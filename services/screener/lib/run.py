@@ -30,7 +30,7 @@ logging.captureWarnings(True)
 class Config:
     """Configuration settings for the stock analysis system."""
     ENV: str = os.getenv("ENV")
-    start_date: datetime.datetime = datetime.datetime.strptime("2025-01-01", "%Y-%m-%d") if ENV == "DEV" else datetime.datetime.today()
+    start_date: datetime.datetime = datetime.datetime.strptime("2026-11-01", "%Y-%m-%d") if ENV == "DEV" else datetime.datetime.today()
     project_id: str = "stonks-420620"
     firestore_db_id: str = os.getenv("FIRESTORE_DB")
     # DEV reads a local copy of the bucket (refresh with gcloud storage rsync)
@@ -691,6 +691,7 @@ class StockAnalysisSystem:
         self.config = config
         self.firebase_manager = FirebaseManager(config)
         self.data_processor = StockDataProcessor(config)
+        self.info_cache = {}  # name/sector/industry per ticker, fetched once per run
         # Create a per-run directory using the time when the system starts
         if self.config.ENV == "DEV":
             self.run_dir = os.path.join(self.config.output_dir, f"run_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}")
@@ -733,10 +734,12 @@ class StockAnalysisSystem:
         # Add new data to Firebase (flatten the structure for Firebase)
         for ticker in tickers_to_add:
             ticker_dict = curr_data[ticker] if ticker in curr_data else old_data[ticker]
-            try:
-                info = yf.Ticker(ticker).info
-            except Exception:
-                info = {}  # name/sector are display-only; don't lose the pick over them
+            if ticker not in self.info_cache:
+                try:
+                    self.info_cache[ticker] = yf.Ticker(ticker).info
+                except Exception:
+                    self.info_cache[ticker] = {}  # display-only; don't lose the pick over it
+            info = self.info_cache[ticker]
             firebase_data = {
                 'conditions_df': ticker_dict['conditions_df'],
                 'sales_metrics': ticker_dict['sales_metrics'],
@@ -777,7 +780,7 @@ class StockAnalysisSystem:
         data_to_save = {ticker: {
             'conditions_df':curr_data[ticker]['conditions_df'],
             '4q_sales_growth':curr_data[ticker]['sales_metrics']['4q_sales_growth'],
-            'roe':curr_data[ticker]['supplementary_metrics']['roe_metrics']['current_roe']
+            'roe': (curr_data[ticker]['supplementary_metrics']['roe_metrics'] or {}).get('current_roe')
         } for ticker in curr_data}
         history.document(curr_date.strftime('%Y-%m-%d')).set({
             'date': curr_date,
@@ -842,9 +845,8 @@ class StockAnalysisSystem:
                 
             except Exception as e:
                 logger.exception("Error in historical analysis for %s", curr_date.date())
-            
-            # Move to next month
-            curr_date += datetime.timedelta(days=30)
+            # Move to the next weekday, matching the daily job's one run per market day
+            curr_date += datetime.timedelta(days=1 if curr_date.weekday() < 4 else 7 - curr_date.weekday())
         
         end_time = time.time()
         logger.info(f"historical analysis took {end_time - start_time:.2f}s: processed {total_dates_processed} dates, found {total_qualifying_stocks} total qualifying stocks")
