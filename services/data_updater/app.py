@@ -5,7 +5,7 @@ from typing import Tuple, Dict, Optional
 import pandas as pd
 from google.cloud import storage
 import yfinance as yf
-import requests
+from curl_cffi import requests
 import logging
 import time
 
@@ -38,15 +38,12 @@ def _write_csv_to_gcs(df: pd.DataFrame, bucket_name: str, blob_path: str) -> str
 
 def get_tickers():
 	"""Return the tickers to update. Leave empty for user implementation."""
-	headers = {
-	    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.4896.75 Safari/537.36',
-	    'Accept': 'application/json'
-	}
 	exchanges = ["nasdaq", "nyse"]
 	tickers = []
 	for exchange in exchanges:
 		ticker_url = f"https://api.nasdaq.com/api/screener/stocks?exchange={exchange}&download=true"
-		response = requests.get(ticker_url, headers=headers)
+		# Nasdaq's CDN stalls non-browser TLS clients, so connect like Chrome.
+		response = requests.get(ticker_url, impersonate="chrome", timeout=60)
 		data = response.json()
 		rows = data['data']['rows']
 		tickers.extend([(row['symbol'], exchange) for row in rows])
