@@ -124,6 +124,7 @@ const usd = (v: number) => {
 function GrowthChart({ ticker }: { ticker: string }) {
   const [rows, setRows] = useState<Quarter[]>([])
   const [raw, setRaw] = useState(false)
+  const [hover, setHover] = useState<number | null>(null)
   useEffect(() => {
     let active = true
     apiFetch(`/get_earnings_processed_data?ticker=${encodeURIComponent(ticker)}`)
@@ -159,8 +160,13 @@ function GrowthChart({ ticker }: { ticker: string }) {
         <h2 className="mr-2 font-display text-lg font-semibold">Growth by quarter</h2>
         <Toggle active={!raw} onClick={() => setRaw(false)}>Year-over-year change</Toggle>
         <Toggle active={raw} onClick={() => setRaw(true)}>Reported EPS and sales</Toggle>
+        {hover != null && (
+          <span className="ml-auto text-sm tabular-nums text-muted">
+            {rows[hover].fiscalDateEnding}: <b className="text-accent">EPS {fmt(eps[hover])}</b> · <b className="text-drop">Sales {fmt(sales[hover])}</b>
+          </span>
+        )}
       </div>
-      <svg viewBox={`0 0 ${W} ${top + H + 40}`} className="w-full" role="img" aria-label={`${ticker} EPS and sales by quarter`}>
+      <svg viewBox={`0 0 ${W} ${top + H + 40}`} className="w-full" onMouseLeave={() => setHover(null)} role="img" aria-label={`${ticker} EPS and sales by quarter`}>
         <text x={left - 8} y={12} textAnchor="end" fontSize="12" fontWeight="600" fill="#2457c5">EPS</text>
         <text x={right + 8} y={12} fontSize="12" fontWeight="600" fill="#c2410c">Sales</text>
         {ticks.map((f) => (
@@ -171,8 +177,8 @@ function GrowthChart({ ticker }: { ticker: string }) {
           </g>
         ))}
         {rows.map((q, i) => (
-          <g key={q.fiscalDateEnding}>
-            <title>{`${q.fiscalDateEnding}: EPS ${fmt(eps[i])}, sales ${fmt(sales[i])}`}</title>
+          <g key={q.fiscalDateEnding} onMouseEnter={() => setHover(i)}>
+            <rect x={left + slot * i} width={slot} y={top} height={H + 30} fill={hover === i ? '#f6f5f1' : 'transparent'} />
             {bar(eps[i], se, left + slot * (i + 0.18), '#2457c5')}
             {bar(sales[i], ss, left + slot * (i + 0.52), '#e8935f')}
             <text x={left + slot * (i + 0.5)} y={top + H + 22} textAnchor="middle" fontSize="11" fill="#5b606b">{q.fiscalDateEnding.slice(0, 7)}</text>
