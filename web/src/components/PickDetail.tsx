@@ -17,7 +17,7 @@ interface PickDetailProps {
 
 export function PickDetail({ ticker, pick, since, onBack }: PickDetailProps) {
   const [period, setPeriod] = useState('1y')
-  const [interval, setInterval] = useState('1d')
+  const [interval, setInterval] = useState('1wk')
   const [img, setImg] = useState<string | null>(null)
   const [error, setError] = useState(false)
   const [viewerOpen, setViewerOpen] = useState(false)
@@ -72,7 +72,7 @@ export function PickDetail({ ticker, pick, since, onBack }: PickDetailProps) {
           </div>
           {!img && !error && <LoadingSpinner label="Loading chart…" />}
           {error && <ErrorMessage message="Failed to load chart image" />}
-          {img && <img src={img} alt={`${ticker} price chart`} onClick={() => setViewerOpen(true)} className="w-full cursor-zoom-in rounded-lg" />}
+          {img && <img src={img} alt={`${ticker} price chart`} onClick={() => setViewerOpen(true)} className="mx-auto max-h-[420px] w-auto cursor-zoom-in rounded-lg" />}
           {viewerOpen && img && <ImageViewer open src={img} alt={`${ticker} price chart`} onClose={() => setViewerOpen(false)} />}
         </Card>
         {pick && <WhyOnList pick={pick} />}
@@ -108,10 +108,22 @@ function WhyOnList({ pick }: { pick: Pick }) {
   )
 }
 
-type Quarter = { fiscalDateEnding: string; pct_change_eps: number | null; pct_change_revenue: number | null }
+type Quarter = {
+  fiscalDateEnding: string
+  reportedEPS: number | null
+  totalRevenue: string | null // the API sends it comma-formatted
+  pct_change_eps: number | null
+  pct_change_revenue: number | null
+}
+
+const usd = (v: number) => {
+  const a = Math.abs(v)
+  return `${v < 0 ? '-' : ''}$${a >= 1e9 ? `${(a / 1e9).toFixed(1)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(0)}M` : a.toFixed(2)}`
+}
 
 function GrowthChart({ ticker }: { ticker: string }) {
   const [rows, setRows] = useState<Quarter[]>([])
+  const [raw, setRaw] = useState(false)
   useEffect(() => {
     let active = true
     apiFetch(`/get_earnings_processed_data?ticker=${encodeURIComponent(ticker)}`)
@@ -123,35 +135,50 @@ function GrowthChart({ ticker }: { ticker: string }) {
     }
   }, [ticker])
   if (rows.length === 0) return null
-  const max = Math.max(...rows.flatMap((q) => [q.pct_change_eps ?? 0, q.pct_change_revenue ?? 0]), 0.01)
-  const bar = (v: number | null) => `${(Math.max(v ?? 0, 0) / max) * 100}%`
+
+  const eps = rows.map((q) => (raw ? q.reportedEPS : q.pct_change_eps) ?? 0)
+  const sales = rows.map((q) => (raw ? Number(q.totalRevenue?.replace(/,/g, '')) || 0 : (q.pct_change_revenue ?? 0)))
+  const fmt = raw ? usd : pct
+
+  // Each series gets its own y axis; zero sits at the same height on both
+  const W = 800, H = 160, top = 30, left = 64, right = 736
+  const neg = Math.max(...[eps, sales].map((xs) => -Math.min(0, ...xs) / (Math.max(0, ...xs) - Math.min(0, ...xs) || 1)))
+  const zeroY = top + (1 - neg) * H
+  const scale = (xs: number[]) => Math.max(Math.max(0, ...xs) / (1 - neg), neg ? -Math.min(0, ...xs) / neg : 0) || 1
+  const [se, ss] = [scale(eps), scale(sales)]
+  const y = (v: number, s: number) => zeroY - (v / s) * H
+  const ticks = [1 - neg, 0, ...(neg ? [-neg] : [])]
+  const slot = (right - left) / rows.length
+  const bar = (v: number, s: number, x: number, color: string) => (
+    <rect x={x} width={slot * 0.3} y={Math.min(y(v, s), zeroY)} height={Math.max(Math.abs(y(v, s) - zeroY), 1)} rx={3} fill={color} />
+  )
 
   return (
     <Card>
-      <div className="mb-4 flex flex-wrap items-baseline gap-3">
-        <h2 className="font-display text-lg font-semibold">Growth by quarter</h2>
-        <span className="text-sm text-muted">Year-over-year change</span>
-        <span className="ml-auto flex gap-3.5 text-sm text-muted">
-          <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-[3px] bg-accent" />EPS</span>
-          <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-[3px] bg-[#e8935f]" />Sales</span>
-        </span>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <h2 className="mr-2 font-display text-lg font-semibold">Growth by quarter</h2>
+        <Toggle active={!raw} onClick={() => setRaw(false)}>Year-over-year change</Toggle>
+        <Toggle active={raw} onClick={() => setRaw(true)}>Reported EPS and sales</Toggle>
       </div>
-      <div className="grid gap-4 border-b border-line" style={{ gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))` }}>
-        {rows.map((q) => (
-          <div key={q.fiscalDateEnding} title={`EPS ${pct(q.pct_change_eps)}, sales ${pct(q.pct_change_revenue)}`} className="flex h-44 items-end justify-center gap-1">
-            <div className="w-5 rounded-t bg-accent" style={{ height: bar(q.pct_change_eps) }} />
-            <div className="w-5 rounded-t bg-[#e8935f]" style={{ height: bar(q.pct_change_revenue) }} />
-          </div>
+      <svg viewBox={`0 0 ${W} ${top + H + 40}`} className="w-full" role="img" aria-label={`${ticker} EPS and sales by quarter`}>
+        <text x={left - 8} y={12} textAnchor="end" fontSize="12" fontWeight="600" fill="#2457c5">EPS</text>
+        <text x={right + 8} y={12} fontSize="12" fontWeight="600" fill="#c2410c">Sales</text>
+        {ticks.map((f) => (
+          <g key={f} fontSize="11" fill="#5b606b">
+            <line x1={left} x2={right} y1={zeroY - f * H} y2={zeroY - f * H} stroke={f ? '#efede7' : '#d9d6ce'} />
+            <text x={left - 8} y={zeroY - f * H + 4} textAnchor="end">{fmt(f * se)}</text>
+            <text x={right + 8} y={zeroY - f * H + 4}>{fmt(f * ss)}</text>
+          </g>
         ))}
-      </div>
-      <div className="mt-2 grid gap-4 text-center text-xs tabular-nums" style={{ gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))` }}>
-        {rows.map((q) => (
-          <div key={q.fiscalDateEnding}>
-            <div className="font-semibold">{pct(q.pct_change_eps)}</div>
-            <div className="text-muted">{q.fiscalDateEnding.slice(0, 7)}</div>
-          </div>
+        {rows.map((q, i) => (
+          <g key={q.fiscalDateEnding}>
+            <title>{`${q.fiscalDateEnding}: EPS ${fmt(eps[i])}, sales ${fmt(sales[i])}`}</title>
+            {bar(eps[i], se, left + slot * (i + 0.18), '#2457c5')}
+            {bar(sales[i], ss, left + slot * (i + 0.52), '#e8935f')}
+            <text x={left + slot * (i + 0.5)} y={top + H + 22} textAnchor="middle" fontSize="11" fill="#5b606b">{q.fiscalDateEnding.slice(0, 7)}</text>
+          </g>
         ))}
-      </div>
+      </svg>
     </Card>
   )
 }
