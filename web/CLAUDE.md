@@ -33,7 +33,7 @@ picks/chart UI directly, no router). Don't assume routing is active for the main
 
 - **Single main view, not routed.** `App.tsx` fetches `/get_picks` once (today's picks plus the last
   30 screener runs) and derives new/dropped counts and "since" dates from it. With no ticker selected
-  it shows the hero, `Picks` (cards grouped by sector, filter chips) and `PicksHistory` (swimlanes);
+  it shows the hero, `Picks` (cards grouped by industry, filter chips) and `PicksHistory` (swimlanes);
   selecting a ticker (card, history row, search box, index link) shows `PickDetail` (chart, the
   earnings checks it passed, growth by quarter, `CompanyInfo`, three `DataTable`s), keyed by ticker.
 - **Each data component fetches independently.** `DataTable`, `CompanyInfo`, `CurrentPicks`, and

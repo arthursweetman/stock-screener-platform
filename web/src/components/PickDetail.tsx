@@ -50,7 +50,7 @@ export function PickDetail({ ticker, pick, since, onBack }: PickDetailProps) {
             <h1 className="font-display text-5xl font-bold tracking-tight">{ticker}</h1>
             {pick?.name && <span className="text-2xl font-medium">{pick.name}</span>}
           </div>
-          {pick?.sector && <div className="mt-1.5 text-sm text-muted">{pick.sector}</div>}
+          {pick?.sector && <div className="mt-1.5 text-sm text-muted">{[pick.industry, pick.sector].filter(Boolean).join(' · ')}</div>}
         </div>
         <div className="ml-auto flex flex-wrap gap-2.5 text-sm font-medium">
           {since && <span className="rounded-full bg-blue-50 px-3.5 py-2 text-blue-900">On the list since {shortDate(since)}</span>}

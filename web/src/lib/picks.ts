@@ -2,6 +2,7 @@ export type Pick = {
   ticker: string
   name: string | null
   sector: string | null
+  industry: string | null
   conditions: Record<string, boolean>
   strength: number | null
   off_high: number | null

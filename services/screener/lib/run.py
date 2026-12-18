@@ -742,7 +742,8 @@ class StockAnalysisSystem:
                 'sales_metrics': ticker_dict['sales_metrics'],
                 'supplementary_metrics': ticker_dict['supplementary_metrics'],
                 'name': info.get('shortName'),
-                'sector': info.get('sector')
+                'sector': info.get('sector'),
+                'industry': info.get('industry')
             }
             self.db.collection('active-picks').document(ticker).set(firebase_data)
         

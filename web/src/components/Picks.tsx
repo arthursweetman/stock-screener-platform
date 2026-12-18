@@ -20,13 +20,13 @@ const FILTERS: Record<string, [string, (p: Pick, added: Set<string>) => boolean]
 
 export function Picks({ picks, added, since, onSelect }: PicksProps) {
   const [filter, setFilter] = useState('all')
-  const [bySector, setBySector] = useState(true)
+  const [view, setView] = useState<'industry' | 'sector' | 'strength'>('industry')
   const [showAll, setShowAll] = useState(false)
 
   const shown = picks.filter((p) => FILTERS[filter][1](p, added)).sort((a, b) => (b.strength ?? 0) - (a.strength ?? 0))
   const groups = new Map<string, Pick[]>()
   for (const p of shown) {
-    const key = bySector ? (p.sector ?? 'Other') : 'All picks, strongest first'
+    const key = view === 'strength' ? 'All picks, strongest first' : (p[view] ?? 'Other')
     groups.set(key, [...(groups.get(key) ?? []), p])
   }
   const sections = [...groups].sort((a, b) => b[1].length - a[1].length)
@@ -42,8 +42,9 @@ export function Picks({ picks, added, since, onSelect }: PicksProps) {
             </Toggle>
           ))}
           <span className="ml-auto text-sm text-muted">View</span>
-          <Toggle active={bySector} onClick={() => setBySector(true)}>By sector</Toggle>
-          <Toggle active={!bySector} onClick={() => setBySector(false)}>By strength</Toggle>
+          {(['industry', 'sector', 'strength'] as const).map((v) => (
+            <Toggle key={v} active={view === v} onClick={() => setView(v)}>By {v}</Toggle>
+          ))}
         </div>
         {sections.length === 0 && <p className="text-sm text-muted">No picks match this filter.</p>}
         {visible.map(([name, group]) => (
@@ -60,7 +61,7 @@ export function Picks({ picks, added, since, onSelect }: PicksProps) {
         ))}
         {sections.length > visible.length && (
           <button type="button" onClick={() => setShowAll(true)} className="min-h-10 w-full rounded-full border border-dashed border-line bg-white text-sm font-medium">
-            Show {sections.length - visible.length} more sectors ({sections.slice(6).reduce((n, [, g]) => n + g.length, 0)} picks)
+            Show {sections.length - visible.length} more groups ({sections.slice(6).reduce((n, [, g]) => n + g.length, 0)} picks)
           </button>
         )}
       </div>

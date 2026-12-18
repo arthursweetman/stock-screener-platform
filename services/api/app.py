@@ -215,6 +215,7 @@ def get_picks():
 			"ticker": doc.id,
 			"name": d.get('name'),
 			"sector": d.get('sector'),
+			"industry": d.get('industry'),
 			"conditions": d['conditions_df'],
 			"strength": num(rs.get('score')),
 			"off_high": num(rs.get('off_high')),

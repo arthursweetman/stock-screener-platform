@@ -78,7 +78,7 @@ function App() {
                   <Stat value={String(picks.length)} label="current picks" />
                   <Stat value={prev ? `+${added.size}` : '—'} label="new since last run" color="text-accent" />
                   <Stat value={dropped == null ? '—' : `−${dropped}`} label="dropped off" color="text-drop" />
-                  <Stat value={String(new Set(picks.map((p) => p.sector ?? 'Other')).size)} label="sectors represented" />
+                  <Stat value={String(new Set(picks.map((p) => p.industry ?? 'Other')).size)} label="industries represented" />
                 </div>
               )}
               <p className="mt-5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
