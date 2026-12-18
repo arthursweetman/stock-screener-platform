@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Picks } from './components/Picks'
 import { PicksHistory } from './components/PicksHistory'
 import { PickDetail } from './components/PickDetail'
@@ -6,12 +6,14 @@ import { ErrorMessage, LoadingSpinner } from './components/ui/StatusMessage'
 import { apiFetch } from './lib/firebase'
 import { streakStart, type Pick, type Run } from './lib/picks'
 
+const urlTicker = () => new URLSearchParams(location.search).get('t') ?? ''
 const INDEXES = { '^GSPC': 'S&P 500', '^DJI': 'Dow Jones', '^IXIC': 'Nasdaq', '^NYA': 'NYSE Composite' }
 
 function App() {
   const [data, setData] = useState<{ picks: Pick[]; history: Run[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [ticker, setTicker] = useState('')
+  const [ticker, setTicker] = useState(urlTicker)
+  const homeScroll = useRef(0)
   const [query, setQuery] = useState('')
 
   useEffect(() => {
@@ -21,9 +23,31 @@ function App() {
       .catch((e) => setError(e.message))
   }, [])
 
+  // Each opened ticker is a browser history entry, so Back returns to the main screen. That screen
+  // stays mounted (hidden) to keep its filters, and its scroll position is restored on return.
+  useEffect(() => {
+    window.history.scrollRestoration = 'manual'
+    const onPop = () => setTicker(urlTicker())
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  useEffect(() => {
+    window.scrollTo(0, ticker ? 0 : homeScroll.current) // newer browsers return a Promise here
+  }, [ticker])
+
   function select(t: string) {
-    setTicker(t.trim().toUpperCase())
-    window.scrollTo(0, 0)
+    if (!ticker) homeScroll.current = window.scrollY
+    window.history.pushState({ depth: (window.history.state?.depth ?? 0) + 1 }, '', `?t=${encodeURIComponent(t.trim().toUpperCase())}`)
+    setTicker(urlTicker())
+  }
+
+  function goHome(e?: React.MouseEvent) {
+    if (!ticker) return
+    e?.preventDefault()
+    const depth = window.history.state?.depth ?? 0
+    if (depth) return window.history.go(-depth)
+    window.history.replaceState(null, '', location.pathname)
+    setTicker('')
   }
 
   const picks = data?.picks ?? []
@@ -40,7 +64,7 @@ function App() {
     <div className="min-h-screen">
       <header className="border-b border-line bg-white">
         <div className="mx-auto flex max-w-[1240px] flex-wrap items-center gap-6 px-8 py-3.5">
-          <button type="button" onClick={() => setTicker('')} className="flex items-center gap-2.5">
+          <button type="button" onClick={() => (ticker ? goHome() : window.scrollTo(0, 0))} className="flex items-center gap-2.5">
             <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
               <rect width="28" height="28" rx="7" fill="#16181D" />
               <path d="M6 19l5-5 4 3 7-8" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
@@ -48,9 +72,9 @@ function App() {
             <span className="font-display text-[19px] font-bold">Growth Screener</span>
           </button>
           <nav className="flex gap-5 text-sm font-medium text-muted">
-            <a href="#picks" onClick={() => setTicker('')}>Current picks</a>
-            <a href="#history" onClick={() => setTicker('')}>History</a>
-            <a href="#how" onClick={() => setTicker('')}>How it works</a>
+            <a href="#picks" onClick={goHome}>Current picks</a>
+            <a href="#history" onClick={goHome}>History</a>
+            <a href="#how" onClick={goHome}>How it works</a>
           </nav>
           <form className="ml-auto flex items-center gap-3" onSubmit={(e) => (e.preventDefault(), query && select(query))}>
             <label htmlFor="q" className="sr-only">Look up any ticker</label>
@@ -61,10 +85,10 @@ function App() {
       </header>
 
       <main className="mx-auto flex max-w-[1240px] flex-col gap-10 px-8 pb-16 pt-12">
-        {ticker ? (
-          <PickDetail key={ticker} ticker={ticker} pick={picks.find((p) => p.ticker === ticker)} since={since.get(ticker)} onBack={() => setTicker('')} />
-        ) : (
-          <>
+        {ticker && (
+          <PickDetail key={ticker} ticker={ticker} pick={picks.find((p) => p.ticker === ticker)} since={since.get(ticker)} onBack={goHome} />
+        )}
+        <div hidden={!!ticker} className="flex flex-col gap-10">
             <section>
               {updated && <p className="mb-2.5 text-[13px] font-semibold uppercase tracking-widest text-accent">Updated {new Date(`${updated}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</p>}
               <h1 className="max-w-[820px] font-display text-[44px] font-bold leading-[1.1] tracking-tight">
@@ -92,8 +116,7 @@ function App() {
             {error && <ErrorMessage message={error} />}
             {data && <Picks picks={picks} added={added} since={since} onSelect={select} />}
             <PicksHistory history={history} onSelect={select} />
-          </>
-        )}
+        </div>
         <p className="text-xs text-muted">Fundamentals from Alpha Vantage, prices from Yahoo Finance. The screener runs on Google Cloud Run and stores picks in Firestore.</p>
       </main>
     </div>
